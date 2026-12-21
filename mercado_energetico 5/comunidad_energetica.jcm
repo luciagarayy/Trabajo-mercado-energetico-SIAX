@@ -1,0 +1,98 @@
+/*
+ * FICHERO GENERADO AUTOMATICAMENTE por comunidad.GeneradorEscenario
+ * Editar escenario.properties en lugar de tocar este archivo a mano.
+ * Mecanismo: SUBASTA_UNIFORME | Viviendas: 12 | Semilla: 42
+ */
+mas comunidad_energetica {
+
+    // AGENTES
+    agent gestor_comunidad : gestor_comunidad.asl {
+        join: entorno_comunidad
+        roles: gestor in comunidad_grp
+    }
+    agent subastador : subastador.asl {
+        join: entorno_comunidad
+        roles: subastador in comunidad_grp
+    }
+
+    agent vivienda_1 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(1), planta(1), paneles(3), tiene_bateria(true), cap_bateria(5000), val_venta(8), val_compra(16), ambicion(85)
+        roles: perfil_a in comunidad_grp
+    }
+    agent vivienda_2 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(2), planta(1), paneles(3), tiene_bateria(true), cap_bateria(5000), val_venta(8), val_compra(18), ambicion(79)
+        roles: perfil_a in comunidad_grp
+    }
+    agent vivienda_3 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(3), planta(1), paneles(5), tiene_bateria(false), cap_bateria(0), val_venta(9), val_compra(16), ambicion(0)
+        roles: perfil_c in comunidad_grp
+    }
+    agent vivienda_4 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(4), planta(2), paneles(5), tiene_bateria(true), cap_bateria(10000), val_venta(8), val_compra(18), ambicion(0)
+        roles: perfil_c in comunidad_grp
+    }
+    agent vivienda_5 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(5), planta(2), paneles(3), tiene_bateria(true), cap_bateria(5000), val_venta(7), val_compra(15), ambicion(67)
+        roles: perfil_b in comunidad_grp
+    }
+    agent vivienda_6 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(6), planta(2), paneles(5), tiene_bateria(true), cap_bateria(10000), val_venta(10), val_compra(17), ambicion(0)
+        roles: perfil_c in comunidad_grp
+    }
+    agent vivienda_7 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(7), planta(3), paneles(3), tiene_bateria(true), cap_bateria(15000), val_venta(7), val_compra(17), ambicion(0), afinidad(10), afinidad(12)
+        roles: perfil_d in comunidad_grp
+    }
+    agent vivienda_8 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(8), planta(3), paneles(4), tiene_bateria(true), cap_bateria(10000), val_venta(10), val_compra(18), ambicion(0), afinidad(12), afinidad(2)
+        roles: perfil_d in comunidad_grp
+    }
+    agent vivienda_9 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(9), planta(3), paneles(5), tiene_bateria(false), cap_bateria(0), val_venta(8), val_compra(16), ambicion(0), afinidad(2), afinidad(4)
+        roles: perfil_d in comunidad_grp
+    }
+    agent vivienda_10 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(10), planta(4), paneles(5), tiene_bateria(true), cap_bateria(15000), val_venta(10), val_compra(15), ambicion(0), afinidad(4), afinidad(6)
+        roles: perfil_d in comunidad_grp
+    }
+    agent vivienda_11 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(11), planta(4), paneles(3), tiene_bateria(false), cap_bateria(0), val_venta(10), val_compra(18), ambicion(67)
+        roles: perfil_b in comunidad_grp
+    }
+    agent vivienda_12 : vivienda.asl {
+        join: entorno_comunidad
+        beliefs: id_vivienda(12), planta(4), paneles(5), tiene_bateria(false), cap_bateria(0), val_venta(9), val_compra(16), ambicion(65)
+        roles: perfil_b in comunidad_grp
+    }
+
+    // LOS 8 ARTEFACTOS CArtAgO DE LA ARQUITECTURA
+    workspace entorno_comunidad {
+        artifact reloj               : comunidad.Reloj()
+        artifact perfiles_energeticos: comunidad.PerfilesEnergeticos()
+        artifact instalacion_solar   : comunidad.InstalacionSolar()
+        artifact baterias            : comunidad.Bateria()
+        artifact mercado             : comunidad.Mercado()
+        artifact permutador          : comunidad.DispositivoConexionInterna()
+        artifact red_y_precios       : comunidad.RedYPrecios()
+        artifact metricas            : comunidad.RecolectorMetricas()
+    }
+
+    // ORGANIZACION MOISE
+    organisation comunidad_org : comunidad_org.xml {
+        group comunidad_grp : comunidad_energetica {
+            responsible-for: esquema_15m
+        }
+        scheme esquema_15m : ciclo_mercado_15m
+    }
+}

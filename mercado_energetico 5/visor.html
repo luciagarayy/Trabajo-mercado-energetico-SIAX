@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Comunidad Energética - Visor del Edificio</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f2f4f7;
+            color: #1f2937;
+            margin: 0;
+            padding: 16px;
+        }
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 20px;
+        }
+        .caja {
+            background: #ffffff;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .resumen-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 8px;
+        }
+        .dato-global {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 4px;
+            padding: 8px;
+        }
+        .dato-global .etiqueta {
+            font-size: 11px;
+            color: #6b7280;
+            display: block;
+        }
+        .dato-global .valor {
+            font-size: 15px;
+            font-weight: bold;
+        }
+        .controles {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+        button, select {
+            padding: 6px 12px;
+            font-size: 13px;
+            cursor: pointer;
+            border: 1px solid #9ca3af;
+            border-radius: 4px;
+            background: #ffffff;
+        }
+        button:hover {
+            background: #e5e7eb;
+        }
+        .btn-cerrar {
+            background: #fee2e2;
+            border-color: #ef4444;
+            color: #991b1b;
+            margin-left: auto;
+        }
+        .btn-cerrar:hover {
+            background: #fecaca;
+        }
+        .estado-ok {
+            color: #065f46;
+            font-weight: bold;
+        }
+        .estado-averia {
+            color: #b91c1c;
+            font-weight: bold;
+        }
+        .tejado, .planta-baja {
+            text-align: center;
+            padding: 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+        .tejado {
+            background: #fef3c7;
+            border: 2px solid #f59e0b;
+        }
+        .planta-baja {
+            background: #e0f2fe;
+            border: 2px solid #0284c7;
+            margin-top: 8px;
+            margin-bottom: 0;
+        }
+        .bloque-averia {
+            background: #fee2e2 !important;
+            border-color: #dc2626 !important;
+            color: #991b1b;
+        }
+        .planta-fila {
+            display: flex;
+            align-items: stretch;
+            gap: 8px;
+            margin-bottom: 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background: #f8fafc;
+            padding: 6px;
+        }
+        .planta-titulo {
+            min-width: 72px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 13px;
+            background: #e2e8f0;
+            border-radius: 4px;
+            padding: 4px;
+        }
+        .planta-pisos {
+            flex: 1;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 8px;
+        }
+        .piso {
+            background: #ffffff;
+            border: 2px solid #cbd5e1;
+            border-radius: 5px;
+            padding: 8px;
+            font-size: 12px;
+        }
+        .piso-vende {
+            border-color: #16a34a;
+            background: #f0fdf4;
+        }
+        .piso-compra {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+        .piso-alerta {
+            border-color: #dc2626 !important;
+            background: #fef2f2 !important;
+        }
+        .piso-cabecera {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 4px;
+        }
+        .badge-perfil {
+            font-size: 11px;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 3px;
+            background: #e5e7eb;
+        }
+        .badge-alerta {
+            font-size: 10px;
+            font-weight: bold;
+            padding: 2px 5px;
+            border-radius: 3px;
+            background: #dc2626;
+            color: #ffffff;
+        }
+        .linea-num {
+            display: flex;
+            justify-content: space-between;
+            margin: 2px 0;
+        }
+        .barra-bat-fondo {
+            width: 100%;
+            height: 8px;
+            background: #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 4px 0;
+        }
+        .barra-bat-relleno {
+            height: 100%;
+            background: #10b981;
+        }
+        .leyenda {
+            font-size: 12px;
+            color: #4b5563;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            margin-bottom: 8px;
+        }
+        .cuadro-color {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            vertical-align: middle;
+            margin-right: 4px;
+            border: 1px solid #6b7280;
+        }
+        .log-box {
+            height: 180px;
+            overflow-y: auto;
+            background: #111827;
+            color: #e5e7eb;
+            font-family: Consolas, monospace;
+            font-size: 12px;
+            padding: 8px;
+            border-radius: 4px;
+        }
+        .log-linea {
+            margin-bottom: 2px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Comunidad Energética — Visor del Edificio</h1>
+
+    <!-- 1. Controles -->
+    <div class="caja controles">
+        <button id="btnPausa" onclick="alternarPausa()">Pausar</button>
+
+        <label for="selVelocidad">Velocidad:</label>
+        <select id="selVelocidad" onchange="cambiarVelocidad()">
+            <option value="0">Máxima (0 ms)</option>
+            <option value="150" selected>Normal (150 ms)</option>
+            <option value="500">Lenta (500 ms)</option>
+            <option value="1200">Muy lenta (1200 ms)</option>
+        </select>
+
+        <label for="selPlanta">Ver planta:</label>
+        <select id="selPlanta" onchange="pintarUltimosDatos()">
+            <option value="TODAS">Todas las plantas</option>
+        </select>
+
+        <span id="estadoConexion" class="estado-ok">Conectando...</span>
+
+        <button class="btn-cerrar" onclick="cerrarSimulacion()">Cerrar simulación</button>
+    </div>
+
+    <!-- 2. Panel de datos globales -->
+    <div class="caja resumen-grid">
+        <div class="dato-global">
+            <span class="etiqueta">Mecanismo / Semilla</span>
+            <span class="valor" id="gMecanismo">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Periodo (15 min) / Hora</span>
+            <span class="valor" id="gPeriodo">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Fase actual</span>
+            <span class="valor" id="gFase">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Clima</span>
+            <span class="valor" id="gClima">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Balance comunidad B_com</span>
+            <span class="valor" id="gBCom">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Energía P2P total</span>
+            <span class="valor" id="gP2P">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Ahorro total / Gini</span>
+            <span class="valor" id="gAhorro">-</span>
+        </div>
+        <div class="dato-global">
+            <span class="etiqueta">Mensajes ACL / Rechazos</span>
+            <span class="valor" id="gMensajes">-</span>
+        </div>
+    </div>
+
+    <!-- 3. Edificio por plantas -->
+    <div class="caja">
+        <div class="leyenda">
+            <span><span class="cuadro-color" style="background:#f0fdf4; border-color:#16a34a;"></span>Verde: excedente (vende)</span>
+            <span><span class="cuadro-color" style="background:#eff6ff; border-color:#2563eb;"></span>Azul: déficit (compra)</span>
+            <span><span class="cuadro-color" style="background:#ffffff; border-color:#cbd5e1;"></span>Blanco: balance 0</span>
+            <span><span class="cuadro-color" style="background:#fef2f2; border-color:#dc2626;"></span>Rojo: avería / fusible / timeout</span>
+        </div>
+
+        <div id="bloqueTejado" class="tejado">TEJADO — Instalación Solar: esperando datos...</div>
+        <div id="contenedorEdificio"></div>
+        <div id="bloquePermutador" class="planta-baja">PLANTA BAJA — Permutador Central: esperando datos...</div>
+    </div>
+
+    <!-- 4. Registro de eventos recientes -->
+    <div class="caja">
+        <strong>Últimos eventos (acuerdos P2P, rechazos, averías y reparaciones):</strong>
+        <div id="logEventos" class="log-box" style="margin-top:6px;"></div>
+    </div>
+
+    <script>
+        var ultimoEstado = null;
+        var plantasCargadas = 0;
+        var velocidadSincronizada = false;
+
+        function escaparHtml(texto) {
+            if (texto === null || texto === undefined) {
+                return "";
+            }
+            return String(texto)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function centimosAEuros(centimos) {
+            return (centimos / 100).toFixed(2) + " €";
+        }
+
+        function alternarPausa() {
+            fetch("/pausa").then(function () {
+                consultarEstado();
+            });
+        }
+
+        function cambiarVelocidad() {
+            var ms = document.getElementById("selVelocidad").value;
+            fetch("/velocidad?ms=" + ms);
+        }
+
+        function cerrarSimulacion() {
+            fetch("/cerrar").then(function () {
+                document.getElementById("estadoConexion").textContent = "Cierre solicitado.";
+                document.getElementById("estadoConexion").className = "estado-averia";
+            });
+        }
+
+        function actualizarSelectorPlantas(numPlantas) {
+            if (numPlantas === plantasCargadas || numPlantas <= 0) {
+                return;
+            }
+            plantasCargadas = numPlantas;
+            var sel = document.getElementById("selPlanta");
+            var html = '<option value="TODAS">Todas las plantas (' + numPlantas + ')</option>';
+            for (var p = numPlantas; p >= 1; p--) {
+                html += '<option value="' + p + '">Solo Planta ' + p + '</option>';
+            }
+            sel.innerHTML = html;
+        }
+
+        function pintarUltimosDatos() {
+            if (ultimoEstado !== null) {
+                pintarEstado(ultimoEstado);
+            }
+        }
+
+        function pintarEstado(data) {
+            // 1. Cabecera y botones
+            document.getElementById("btnPausa").textContent = data.pausado ? "Reanudar" : "Pausar";
+
+            if (!velocidadSincronizada) {
+                var selVel = document.getElementById("selVelocidad");
+                for (var i = 0; i < selVel.options.length; i++) {
+                    if (Number(selVel.options[i].value) === data.pausaMs) {
+                        selVel.selectedIndex = i;
+                        break;
+                    }
+                }
+                velocidadSincronizada = true;
+            }
+
+            actualizarSelectorPlantas(data.numPlantas);
+
+            var estadoTxt = document.getElementById("estadoConexion");
+            if (data.terminada) {
+                estadoTxt.textContent = "Simulación terminada (puedes revisar los datos o cerrar)";
+                estadoTxt.className = "estado-ok";
+            } else if (data.pausado) {
+                estadoTxt.textContent = "EN PAUSA";
+                estadoTxt.className = "estado-averia";
+            } else {
+                estadoTxt.textContent = "Ejecutando...";
+                estadoTxt.className = "estado-ok";
+            }
+
+            // 2. Datos globales
+            document.getElementById("gMecanismo").textContent = data.mecanismo + " (s=" + data.semilla + ")";
+            document.getElementById("gPeriodo").textContent = data.intervalo + " / " + data.totalIntervalos + " (" + data.hora + ")";
+            document.getElementById("gFase").textContent = data.fase;
+            document.getElementById("gClima").textContent = data.clima;
+
+            var signoBCom = data.balanceComWh > 0 ? "+" : "";
+            document.getElementById("gBCom").textContent = signoBCom + data.balanceComWh + " Wh";
+            document.getElementById("gP2P").textContent = data.p2pTotalWh + " Wh (" + (data.p2pTotalWh / 1000).toFixed(2) + " kWh)";
+            document.getElementById("gAhorro").textContent = centimosAEuros(data.ahorroTotalCent) + " | Gini " + data.gini.toFixed(4);
+            document.getElementById("gMensajes").textContent = data.mensajesAcl + " msg | " + data.rechazos + " rech.";
+
+            // 3. Tejado solar y planta baja (permutador)
+            var tejado = document.getElementById("bloqueTejado");
+            if (data.solarAveriada) {
+                tejado.className = "tejado bloque-averia";
+                tejado.textContent = "TEJADO — INSTALACIÓN SOLAR AVERIADA (Generación = 0 Wh)";
+            } else {
+                tejado.className = "tejado";
+                tejado.textContent = "TEJADO — Instalación Solar ACTIVA | Clima: " + data.clima;
+            }
+
+            var perm = document.getElementById("bloquePermutador");
+            if (data.permutadorAveriado) {
+                perm.className = "planta-baja bloque-averia";
+                perm.textContent = "PLANTA BAJA — PERMUTADOR CENTRAL AVERIADO (Sin intercambios P2P)";
+            } else {
+                perm.className = "planta-baja";
+                perm.textContent = "PLANTA BAJA — Permutador Central ACTIVO | Flujo periodo: "
+                    + data.flujoPermWh + " / " + data.eMaxWh + " Wh (E_max)";
+            }
+
+            // 4. Agrupar viviendas por planta (de la planta mas alta a la 1)
+            var filtroPlanta = document.getElementById("selPlanta").value;
+            var htmlEdificio = "";
+
+            for (var p = data.numPlantas; p >= 1; p--) {
+                if (filtroPlanta !== "TODAS" && Number(filtroPlanta) !== p) {
+                    continue;
+                }
+
+                htmlEdificio += '<div class="planta-fila">';
+                htmlEdificio += '<div class="planta-titulo">Planta ' + p + '</div>';
+                htmlEdificio += '<div class="planta-pisos">';
+
+                for (var idx = 0; idx < data.viviendas.length; idx++) {
+                    var v = data.viviendas[idx];
+                    if (v.planta !== p) {
+                        continue;
+                    }
+
+                    var clasePiso = "piso";
+                    if (v.alerta !== "" || v.batAveriada) {
+                        clasePiso += " piso-alerta";
+                    } else if (v.balWh > 0) {
+                        clasePiso += " piso-vende";
+                    } else if (v.balWh < 0) {
+                        clasePiso += " piso-compra";
+                    }
+
+                    var signoBal = v.balWh > 0 ? "+" : "";
+                    var htmlBat = "";
+                    if (v.tieneBat) {
+                        var pctBat = (v.capBatWh > 0) ? Math.round((v.socWh * 100) / v.capBatWh) : 0;
+                        var colorBarra = v.batAveriada ? "#dc2626" : (pctBat < 20 ? "#f59e0b" : "#10b981");
+                        htmlBat += '<div class="linea-num"><span>Batería:</span><strong>'
+                            + v.socWh + '/' + v.capBatWh + ' Wh (' + pctBat + '%)</strong></div>';
+                        htmlBat += '<div class="barra-bat-fondo"><div class="barra-bat-relleno" style="width:'
+                            + pctBat + '%; background:' + colorBarra + ';"></div></div>';
+                    } else {
+                        htmlBat += '<div class="linea-num"><span>Batería:</span><span>No tiene</span></div>';
+                    }
+
+                    var badgeAlerta = "";
+                    if (v.alerta !== "") {
+                        badgeAlerta = ' <span class="badge-alerta">' + escaparHtml(v.alerta) + '</span>';
+                    }
+
+                    htmlEdificio += '<div class="' + clasePiso + '">';
+                    htmlEdificio += '<div class="piso-cabecera">'
+                        + '<strong>Viv ' + v.id + '</strong>'
+                        + '<span><span class="badge-perfil">Perfil ' + escaparHtml(v.perfil) + '</span>' + badgeAlerta + '</span>'
+                        + '</div>';
+                    htmlEdificio += '<div class="linea-num"><span>Gen / Dem:</span><strong>' + v.genWh + ' / ' + v.demWh + ' Wh</strong></div>';
+                    htmlEdificio += '<div class="linea-num"><span>Balance b_i:</span><strong>' + signoBal + v.balWh + ' Wh</strong></div>';
+                    htmlEdificio += htmlBat;
+                    htmlEdificio += '<div class="linea-num"><span>P2P (Entra / Sale):</span><span>+' + v.p2pEntraWh + ' / -' + v.p2pSaleWh + ' Wh</span></div>';
+                    htmlEdificio += '<div class="linea-num"><span>Ahorro acum.:</span><strong>' + centimosAEuros(v.ahorroCent) + '</strong></div>';
+                    htmlEdificio += '<div class="linea-num"><span>Gasto / Ingreso:</span><span>'
+                        + centimosAEuros(v.gastoCent) + ' / ' + centimosAEuros(v.ingresoCent) + '</span></div>';
+                    htmlEdificio += '</div>';
+                }
+
+                htmlEdificio += '</div></div>';
+            }
+
+            document.getElementById("contenedorEdificio").innerHTML = htmlEdificio;
+
+            // 5. Log de eventos (mas recientes arriba)
+            var logDiv = document.getElementById("logEventos");
+            var htmlLog = "";
+            for (var e = data.eventos.length - 1; e >= 0; e--) {
+                htmlLog += '<div class="log-linea">' + escaparHtml(data.eventos[e]) + '</div>';
+            }
+            logDiv.innerHTML = htmlLog;
+        }
+
+        function consultarEstado() {
+            fetch("/estado")
+                .then(function (resp) {
+                    return resp.json();
+                })
+                .then(function (data) {
+                    ultimoEstado = data;
+                    pintarEstado(data);
+                })
+                .catch(function () {
+                    document.getElementById("estadoConexion").textContent = "Desconectado (simulación detenida)";
+                    document.getElementById("estadoConexion").className = "estado-averia";
+                });
+        }
+
+        // Refresca el edificio cada 300 ms
+        consultarEstado();
+        setInterval(consultarEstado, 300);
+    </script>
+</body>
+</html>

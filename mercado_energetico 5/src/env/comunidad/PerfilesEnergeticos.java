@@ -1,0 +1,134 @@
+package comunidad;
+
+import cartago.Artifact;
+import cartago.OPERATION;
+import cartago.OpFeedbackParam;
+
+import java.util.Random;
+
+/**
+ * Artefacto PerfilesEnergeticos: precalcula con semilla las curvas de demanda (Wh)
+ * y el clima de los 96 periodos antes de arrancar.
+ * Mismos datos exactos para todos los mecanismos bajo la misma semilla.
+ */
+public class PerfilesEnergeticos extends Artifact {
+
+    private int[][] demandaWh;      // [idVivienda 1..N][intervalo 0..T-1]
+    private String[] climaIntervalo;
+    private int[] factorSolarPct;   // 0..100 % segun la hora del dia
+
+    void init() {
+        int n = ConfigSimulacion.NUM_VIVIENDAS;
+        int totalT = ConfigSimulacion.TOTAL_INTERVALOS;
+
+        demandaWh = new int[n + 1][totalT];
+        climaIntervalo = new String[totalT];
+        factorSolarPct = new int[totalT];
+
+        Random rng = new Random(ConfigSimulacion.SEMILLA_ALEATORIA + 1000L);
+
+        // 1. Clima y curva solar (07:00 = t=28 hasta 20:00 = t=80)
+        for (int t = 0; t < totalT; t++) {
+            int tMod = t % 96;
+            if (tMod < 28 || tMod > 80) {
+                factorSolarPct[t] = 0;
+            } else {
+                double angulo = Math.PI * (tMod - 28) / 52.0;
+                int pct = (int) Math.ceil(Math.sin(angulo) * 100.0);
+                if (pct < 0) {
+                    pct = 0;
+                }
+                if (pct > 100) {
+                    pct = 100;
+                }
+                factorSolarPct[t] = pct;
+            }
+
+            if ("VARIABLE".equals(ConfigSimulacion.CLIMA_SIMULACION)) {
+                if (tMod < 28 || tMod > 80) {
+                    climaIntervalo[t] = "NOCHE";
+                } else if (tMod >= 44 && tMod <= 56) {
+                    climaIntervalo[t] = "SOL_FUERTE";
+                } else if (tMod >= 57 && tMod <= 64) {
+                    climaIntervalo[t] = "NUBLADO";
+                } else {
+                    climaIntervalo[t] = "NORMAL";
+                }
+            } else {
+                climaIntervalo[t] = ConfigSimulacion.CLIMA_SIMULACION;
+            }
+        }
+
+        // 2. Curvas de demanda en Wh por arquetipo de hogar (fuerzan picos y solapamientos)
+        for (int i = 1; i <= n; i++) {
+            int arquetipo = i % 4; // 0: familia, 1: teletrabajo, 2: nocturno, 3: moderado
+            int escalaPct = 75 + rng.nextInt(56); // 75% .. 130%
+            int desfase = rng.nextInt(5) - 2;     // -2 .. +2 intervalos
+
+            for (int t = 0; t < totalT; t++) {
+                int tMod = ((t + desfase) % 96 + 96) % 96;
+                int baseWh = 70; // consumo base standby (~280 W)
+
+                if (arquetipo == 0) {
+                    // Familia estandar: picos manana, mediodia y noche
+                    if (tMod >= 28 && tMod <= 38) { baseWh += 240; }
+                    if (tMod >= 52 && tMod <= 60) { baseWh += 220; }
+                    if (tMod >= 74 && tMod <= 88) { baseWh += 420; }
+                } else if (arquetipo == 1) {
+                    // Teletrabajo: consumo fuerte al mediodia (compra durante horas de sol)
+                    if (tMod >= 36 && tMod <= 68) { baseWh += 260; }
+                    if (tMod >= 50 && tMod <= 60) { baseWh += 200; }
+                    if (tMod >= 76 && tMod <= 86) { baseWh += 250; }
+                } else if (arquetipo == 2) {
+                    // Perfil nocturno: casi vacio al mediodia (vende mucho) y pico fuerte de noche
+                    if (tMod >= 30 && tMod <= 36) { baseWh += 120; }
+                    if (tMod >= 72 && tMod <= 92) { baseWh += 480; }
+                } else {
+                    // Consumo moderado y repartido
+                    if (tMod >= 32 && tMod <= 84) { baseWh += 150; }
+                    if (tMod >= 76 && tMod <= 86) { baseWh += 220; }
+                }
+
+                // Ruido controlado (+/- 15%) redondeado al alza
+                int ruidoPct = 85 + rng.nextInt(31);
+                int valorWh = ConfigSimulacion.dividirAlza(baseWh * escalaPct * ruidoPct, 10000);
+                if (valorWh < 30) {
+                    valorWh = 30;
+                }
+                demandaWh[i][t] = valorWh;
+            }
+        }
+    }
+
+    /**
+     * Consulta privada de demanda: solo el titular vivienda_i puede leer su propio consumo.
+     */
+    @OPERATION
+    public void obtenerDemanda(int idVivienda, int intervalo, OpFeedbackParam<Integer> demOut) {
+        String llamante = getOpUserName();
+        String esperado = "vivienda_" + idVivienda;
+        if (!esperado.equals(llamante)) {
+            log("[PRIVACIDAD] Acceso denegado a demanda de vivienda_" + idVivienda + " por " + llamante);
+            demOut.set(-1);
+            return;
+        }
+        if (idVivienda >= 1 && idVivienda <= ConfigSimulacion.NUM_VIVIENDAS
+                && intervalo >= 0 && intervalo < ConfigSimulacion.TOTAL_INTERVALOS) {
+            demOut.set(demandaWh[idVivienda][intervalo]);
+        } else {
+            demOut.set(0);
+        }
+    }
+
+    @OPERATION
+    public void obtenerClima(int intervalo, OpFeedbackParam<String> climaOut,
+                             OpFeedbackParam<Integer> factorSolarOut) {
+        if (intervalo >= 0 && intervalo < ConfigSimulacion.TOTAL_INTERVALOS) {
+            climaOut.set(climaIntervalo[intervalo]);
+            factorSolarOut.set(factorSolarPct[intervalo]);
+        } else {
+            climaOut.set("NORMAL");
+            factorSolarOut.set(0);
+        }
+    }
+}

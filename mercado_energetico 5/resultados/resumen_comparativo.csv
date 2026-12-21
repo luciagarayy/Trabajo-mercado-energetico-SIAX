@@ -1,0 +1,2 @@
+mecanismo,n_viviendas,semilla,energia_p2p_wh,eficiencia_pct,autosuficiencia_pct,compra_red_wh,vertido_red_wh,ahorro_total_eur,beneficio_neto_eur,gini,pct_vendedores,pct_compradores,acuerdos_ok,rechazos,mensajes_acl,bytes_acl,tiempo_medio_ms,ahorro_medio_A,ahorro_medio_B,ahorro_medio_C,ahorro_medio_D
+SUBASTA_UNIFORME,12,42,7012,81.64,52.38,107231,6929,2.42,-23.76,0.5558,47.11,52.89,102,5,1101,29436,201.83,0.090,0.523,0.127,0.073
