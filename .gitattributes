@@ -1,0 +1,2 @@
+# El lanzador de Linux y WSL necesita finales de línea LF.
+gradlew text eol=lf
