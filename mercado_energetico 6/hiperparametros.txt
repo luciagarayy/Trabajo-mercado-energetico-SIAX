@@ -1,0 +1,202 @@
+================================================================================
+INDICE COMPLETO DE HIPERPARAMETROS - COMUNIDAD ENERGETICA (JaCaMo - Version 6)
+================================================================================
+
+Unidades del modelo (BigDecimal, redondeo HALF_UP; DOWN al cargar bateria):
+  - Energia : kWh con 4 decimales (0.0001 kWh = 0.1 Wh)
+  - Precios : EUR/kWh con hasta 5 decimales
+  - Dinero  : EUR con 5 decimales (0.00001 EUR)
+
+Orden de prioridad al leer parametros:
+  1. Bandera -D... en la linea de comandos
+  2. Valor definido en escenario.properties
+  3. Valor por defecto en src/java/comunidad/ConfigSimulacion.java
+
+--------------------------------------------------------------------------------
+1. escenario.properties (leido por ConfigSimulacion.java)
+--------------------------------------------------------------------------------
+[Escenario, tiempo y tarifas de red]
+- mecanismo_activo                      | -Dmecanismo=         | defecto: SUBASTA_UNIFORME
+    Opciones: SIN_MERCADO, SUBASTA_UNIFORME, SUBASTA_DISCRIMINATORIA, CNP, BILATERAL.
+- semilla_aleatoria                     | -Dsemilla=           | defecto: 42
+    Semilla determinista para generar el escenario (.jcm) y las curvas de demanda.
+    Garantiza reproducibilidad exacta en el .jcm, SIN_MERCADO y subastas dobles.
+    En CNP y BILATERAL la concurrencia real y los timeouts introducen variabilidad.
+- num_viviendas                         | -DnumViviendas=      | defecto: 12
+    Numero total de agentes vivienda_i (minimo 2; escalado memoria: 50, 100, 250).
+    Al cambiarlo se regenera comunidad_energetica.jcm automaticamente.
+- viviendas_por_planta                  | -DviviendasPorPlanta=| defecto: 3
+    Viviendas por planta (minimo 1). Define NUM_PLANTAS = ceil(N / VPP), la
+    distribucion visual en visor.html y las afinidades del Perfil D (misma planta
+    y plantas adyacentes +/-1). Afecta a CNP y BILATERAL, no a subastas ni red.
+- total_intervalos                      | (solo archivo)       | defecto: 96
+    Numero de intervalos de 15 min simulados (96 = 24 horas).
+    Internamente van de 0 a 95; en logs, CSV y visor.html se muestran de 1 a 96.
+- precio_red_venta_eur                  | (solo archivo)       | defecto: 0.05
+    Precio fijo al que la red paga los excedentes vertidos (EUR/kWh).
+- precio_red_compra_eur                 | (solo archivo)       | defecto: 0.20
+    Precio fijo al que la red vende energia en deficit (EUR/kWh).
+
+[Instalacion solar, baterias y perfiles]
+- clima_simulacion                      | (solo archivo)       | defecto: VARIABLE
+    Opciones: VARIABLE, SOL_FUERTE, NORMAL, NUBLADO.
+- paneles_base_por_vivienda             | (solo archivo)       | defecto: 4
+    Paneles de 450 Wp base por vivienda (cada vivienda varia en +/-1, minimo 1).
+- porcentaje_baterias                   | (solo archivo)       | defecto: 65
+    Porcentaje de viviendas con bateria (0..100). Capacidades: 5.0, 10.0 y 15.0 kWh
+    repartidas de forma ciclica y equilibrada.
+- reserva_bateria_pct                   | -DreservaBatPct=     | defecto: 50
+    Porcentaje de capacidad reservado para autoconsumo antes de ofrecer al mercado.
+    Suelo minimo de seguridad impuesto en Bateria.java: 20%.
+- soc_inicial_pct                       | (solo archivo)       | defecto: 30
+    Carga inicial (SoC) de las baterias al empezar el periodo 1 (0..100%).
+- pct_perfil_a                          | (solo archivo)       | defecto: 20
+- pct_perfil_b                          | (solo archivo)       | defecto: 30
+- pct_perfil_c                          | (solo archivo)       | defecto: 30
+- pct_perfil_d                          | (solo archivo)       | defecto: 20
+    Reparto aproximado de roles Moise (perfil_a..perfil_d). Si no suman 100 se
+    normalizan por su suma; el resto tras truncar se asigna al perfil D.
+
+[Permutador central, fusible gG y umbral minimo de intercambio]
+- potencia_max_permutador_kw            | -DpotenciaMaxKw=     | defecto: vacio (auto)
+    Si esta vacio, escala por tramos con num_viviendas:
+      N <= 50        : 3.0 * N
+      50 < N <= 100  : 150.0 + (N - 50) * 2.6
+      100 < N <= 200 : 280.0 + (N - 100) * 2.2
+      N > 200        : 500.0 + (N - 200) * 2.2
+    Referencias:
+      N=12  ->  36.0 kW (E_max =   9.0000 kWh / 15 min)
+      N=50  -> 150.0 kW (E_max =  37.5000 kWh / 15 min)
+      N=100 -> 280.0 kW (E_max =  70.0000 kWh / 15 min)
+      N=200 -> 500.0 kW (E_max = 125.0000 kWh / 15 min)
+      N=250 -> 610.0 kW (E_max = 152.5000 kWh / 15 min)
+    E_max = P_max * 0.25 h. Poner un valor bajo (ej. 4) fuerza saturacion.
+- limite_fusible_gg_kwh                 | -DlimiteFusibleKwh=  | defecto: 2.3
+    Flujo acumulado maximo (entrante + saliente) por vivienda en 15 min (kWh).
+    Poner un valor bajo (ej. 0.4) fuerza disparos de fusible gG.
+- minimo_intercambio_kwh                | -DminIntercambioKwh= | defecto: 0.0001
+    Cantidad minima comun por operacion en SUBASTA, CNP y BILATERAL (kWh).
+    En 0.0001 admite cualquier operacion positiva de 4 decimales.
+    Subir (ej. 0.01 o 0.05) para filtrar micro-ventas. Tope inferior: 0.0001.
+
+[Protocolos CNP y Bilateral]
+- cnp_deadline_ms                       | (solo archivo)       | defecto: 250
+    Tiempo base (ms) que espera el comprador en CNP antes de adjudicar.
+- cnp_ms_por_vendedor                   | (solo archivo)       | defecto: 2
+    Margen adicional (ms) sumado al deadline CNP por cada vendedor disponible.
+- bilateral_max_rondas                  | (solo archivo)       | defecto: 16
+    Numero maximo de rondas simultaneas por pareja en negociacion bilateral.
+- bilateral_max_parejas                 | (solo archivo)       | defecto: 3
+    Numero maximo de vendedores distintos que prueba cada comprador por periodo.
+- bilateral_paso_eur                    | (solo archivo)       | defecto: 0.01
+    Paso de concesion monotona (EUR/kWh) por ronda en Zeuthen.
+- bilateral_timeout_ms                  | (solo archivo)       | defecto: 100
+    Tiempo maximo (ms) esperando respuesta de la contraparte en cada ronda.
+
+[Visor web, velocidad, logs y cierre]
+- mostrar_web                           | -DmostrarWeb=        | defecto: true
+    Activa el servidor HTTP local integrado en RecolectorMetricas para visor.html.
+    Si visor.html no existe, continua por consola sin errores.
+- puerto_web                            | -DpuertoWeb=         | defecto: 8080
+    Puerto HTTP de http://localhost:<puerto>.
+- pausa_intervalo_ms                    | -DpausaMs=           | defecto: 150
+    Pausa artificial entre periodos (ms) para seguir la animacion web. Usar 0 en lotes.
+- log_detallado                         | -DlogDetallado=      | defecto: true
+    Si es true, guarda todas las acciones y mensajes ACL en log/simulacion_*.log.
+    Poner false en lotes grandes (N=100, 250) para acelerar y reducir tamano.
+- (solo bandera JVM)                    | -DsalirAlFinalizar=  | defecto: false
+    Si es true, cierra la JVM automaticamente al terminar el periodo 96.
+
+[Interruptores de averias y timeout (Seccion 4.5)]
+- activar_averia_bateria_entrega        | -DaveriaBateria=     | defecto: true
+    Prueba de control: averia la bateria emisora justo antes de una entrega desde
+    bateria (rechazo con cobro 0, sin corromper acuerdos previos ni reiniciar).
+- intervalo_min_averia_bateria          | (solo archivo)       | defecto: 30
+    Indice 0-based (equivale a t=31 en logs/visor).
+- duracion_averia_bateria               | (solo archivo)       | defecto: 4
+    Intervalos que permanece averiada la bateria antes de repararse sola.
+- activar_averia_solar                  | -DaveriaSolar=       | defecto: false
+- intervalo_inicio_averia_solar         | (solo archivo)       | defecto: 48 (t=49)
+- intervalo_fin_averia_solar            | (solo archivo)       | defecto: 52 (t=53)
+- activar_averia_permutador             | -DaveriaPermutador=  | defecto: false
+- intervalo_inicio_averia_permutador    | (solo archivo)       | defecto: 60 (t=61)
+- intervalo_fin_averia_permutador       | (solo archivo)       | defecto: 64 (t=65)
+- activar_timeout_prueba                | -DpruebaTimeout=     | defecto: false
+    Deja sin responder a una vivienda concreta durante un periodo.
+- vivienda_timeout                      | (solo archivo)       | defecto: 3
+- intervalo_timeout                     | (solo archivo)       | defecto: 35 (t=36)
+
+--------------------------------------------------------------------------------
+2. Constantes fijas del modelo (src/java/comunidad/ConfigSimulacion.java)
+--------------------------------------------------------------------------------
+- ESCALA_KWH                            = 4       (0.0001 kWh)
+- ESCALA_EUR                            = 5       (0.00001 EUR)
+- EPS_KWH / EPS_EUR                     = 1e-7 / 1e-8
+- DURACION_INTERVALO_H                  = 0.25    (15 minutos)
+- GEN_PANEL_SOL_FUERTE_KWH              = 0.101   (kWh/panel en 15 min)
+- GEN_PANEL_NORMAL_KWH                  = 0.056   (kWh/panel en 15 min)
+- GEN_PANEL_NUBLADO_KWH                 = 0.017   (kWh/panel en 15 min)
+- CAPACIDADES_BATERIA_KWH               = {5.0, 10.0, 15.0}
+- RENDIMIENTO_BATERIA_ETA               = 0.90    (truncado DOWN al cargar)
+
+--------------------------------------------------------------------------------
+3. Generacion determinista (src/java/comunidad/GeneradorEscenario.java)
+--------------------------------------------------------------------------------
+- Ejecutado automaticamente en un solo hilo por la tarea Gradle generarJcm.
+- Sobrescribe comunidad_energetica.jcm antes de cada run (no editar el .jcm a mano).
+- El agente subastador solo se instancia en SUBASTA_UNIFORME y SUBASTA_DISCRIMINATORIA.
+- Usa un unico artefacto CArtAgO baterias (servicio indexado con control de titular).
+- Valoraciones privadas iniciales (EUR/kWh, dentro de [pMin, pMax]):
+    val_venta  : [pMin + 0.02 .. pMin + 0.05]  (0.07 .. 0.10 con red [0.05, 0.20])
+    val_compra : [pMax - 0.05 .. pMax - 0.02]  (0.15 .. 0.18 con red [0.05, 0.20])
+- Ambicion/cesion:
+    Perfil A   : 60..85 % (tira hacia su propio beneficio)
+    Perfil B   : 60..80 % (cede hacia el otro participante)
+    Perfil C/D : 0 % (declaran su valoracion real)
+- Afinidad extra del Perfil D: ademas de misma planta y plantas adyacentes (+/-1),
+  recibe hasta 2 vecinos extra calculados de forma determinista por ID.
+
+--------------------------------------------------------------------------------
+4. Curvas de demanda y clima (src/env/comunidad/PerfilesEnergeticos.java)
+--------------------------------------------------------------------------------
+- Semilla propia derivada: SEMILLA_ALEATORIA + 1000.
+- Arquetipos por id % 4: 0=familia, 1=teletrabajo, 2=nocturno, 3=moderado.
+- Escala por hogar: [75..130 %] | Desfase horario: [-2..+2] intervalos.
+- Ruido multiplicativo: [85..115 %] | Standby base: 0.0700 kWh | Minimo: 0.0300 kWh.
+- Curva solar sinusoidal entre t=28 (07:00) y t=80 (20:00).
+- En clima VARIABLE: t=44..56 SOL_FUERTE, t=57..64 NUBLADO, resto diurno NORMAL.
+
+--------------------------------------------------------------------------------
+5. Reglas de agentes y barreras (src/agt/)
+--------------------------------------------------------------------------------
+- perfiles.asl:
+    Nivel de afinidad (Perfil D):
+      2 = misma planta o incluido en afinidad/1
+      1 = planta adyacente (arriba o abajo)
+      0 = resto del edificio (y todos los demas perfiles)
+- cnp.asl:
+    MaxPasos = (cnp_deadline_ms + cnp_ms_por_vendedor * NumVends) div 10 (paso 10 ms).
+    Prioridad Perfil D: Nota = Precio - (Nivel * 1000).
+- bilateral.asl:
+    Arranque simultaneo: comprador en PVenta, vendedor en PCompra.
+    Prioridad Perfil D: Score = Cobertura + (Nivel * 1000000).
+- gestor_comunidad.asl:
+    Barrera de arranque  : MaxInt = 400 + 4 * N (pasos de 25 ms).
+    Barrera de fase      : MaxInt = 200 + 2 * N (pasos de 15 ms).
+    Espera al subastador : MaxInt = 300 + 2 * N (pasos de 20 ms).
+    Resumen en consola   : t=1 y cada 12 periodos.
+- Metrica ACL (comun.asl / RecolectorMetricas.java):
+    chars_acl cuenta caracteres del contenido serializado (.term2string), no bytes
+    FIPA-ACL reales con cabeceras de transporte de red.
+
+--------------------------------------------------------------------------------
+6. Archivos generados automaticamente
+--------------------------------------------------------------------------------
+- comunidad_energetica.jcm
+    Definicion Mas/Workspace/Moise regenerada para el N y semilla activos.
+- resultados/metricas_<mecanismo>_n<N>_s<semilla>.csv
+    Evolucion intervalo a intervalo (1..96) en kWh (4 dec.) y EUR (5 dec.).
+- resultados/resumen_comparativo.csv
+    Resumen acumulativo (una fila por ejecucion) para analisis estadistico.
+- log/simulacion_<mecanismo>_n<N>_s<semilla>.log
+    Traza completa UTF-8 de eventos y mensajes ACL (si log_detallado=true).

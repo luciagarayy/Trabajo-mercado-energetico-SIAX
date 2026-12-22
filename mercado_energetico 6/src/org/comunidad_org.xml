@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<organisational-specification
+    id="comunidad_energetica_os"
+    os-version="0.8"
+    xmlns='http://moise.sourceforge.net/os'
+    xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+    xsi:schemaLocation='http://moise.sourceforge.net/os http://moise.sourceforge.net/os.xsd'>
+
+    <!-- 1. ROLES Y ESTRUCTURA DEL GRUPO -->
+    <structural-specification>
+        <role-definitions>
+            <role id="participante" />
+            <role id="gestor">
+                <extends role="participante" />
+            </role>
+            <role id="subastador">
+                <extends role="participante" />
+            </role>
+            <role id="vivienda">
+                <extends role="participante" />
+            </role>
+
+            <!-- Perfiles A, B, C y D como roles de Moise -->
+            <role id="perfil_a">
+                <extends role="vivienda" />
+            </role>
+            <role id="perfil_b">
+                <extends role="vivienda" />
+            </role>
+            <role id="perfil_c">
+                <extends role="vivienda" />
+            </role>
+            <role id="perfil_d">
+                <extends role="vivienda" />
+            </role>
+        </role-definitions>
+
+        <group-specification id="comunidad_energetica">
+            <roles>
+                <role id="gestor" min="1" max="1" />
+                <role id="subastador" min="0" max="1" />
+                <role id="perfil_a" min="0" max="1000000" />
+                <role id="perfil_b" min="0" max="1000000" />
+                <role id="perfil_c" min="0" max="1000000" />
+                <role id="perfil_d" min="0" max="1000000" />
+            </roles>
+
+            <links>
+                <link from="vivienda" to="vivienda" type="communication" scope="intra-group" bi-dir="true" />
+                <link from="vivienda" to="gestor" type="communication" scope="intra-group" bi-dir="true" />
+                <link from="vivienda" to="subastador" type="communication" scope="intra-group" bi-dir="true" />
+                <link from="gestor" to="subastador" type="communication" scope="intra-group" bi-dir="true" />
+            </links>
+
+            <formation-constraints>
+                <compatibility from="vivienda" to="gestor" type="incompatible" />
+                <compatibility from="vivienda" to="subastador" type="incompatible" />
+                <compatibility from="gestor" to="subastador" type="incompatible" />
+            </formation-constraints>
+        </group-specification>
+    </structural-specification>
+
+    <!-- 2. ESQUEMA FUNCIONAL SECUENCIAL (G1 -> G2 -> G3 -> G4) -->
+    <functional-specification>
+        <scheme id="ciclo_mercado_15m">
+            <goal id="completar_intervalo_15m">
+                <plan operator="sequence">
+                    <goal id="fase1_gestion_baterias" />
+                    <goal id="fase2_calculo_balances" />
+                    <goal id="fase3_intercambio_interno" />
+                    <goal id="fase4_liquidacion_red" />
+                </plan>
+            </goal>
+
+            <mission id="m_preparacion">
+                <goal id="fase1_gestion_baterias" />
+            </mission>
+
+            <mission id="m_coordinacion">
+                <goal id="fase2_calculo_balances" />
+            </mission>
+
+            <mission id="m_intercambio">
+                <goal id="fase3_intercambio_interno" />
+            </mission>
+
+            <mission id="m_casacion">
+                <goal id="fase3_intercambio_interno" />
+            </mission>
+
+            <mission id="m_liquidacion">
+                <goal id="fase4_liquidacion_red" />
+            </mission>
+        </scheme>
+    </functional-specification>
+
+    <!-- 3. NORMAS -->
+    <normative-specification>
+        <norm id="n1_vivienda_prepara" type="obligation" role="vivienda" mission="m_preparacion" />
+        <norm id="n2_gestor_coordina" type="obligation" role="gestor" mission="m_coordinacion" />
+        <norm id="n3_vivienda_intercambia" type="obligation" role="vivienda" mission="m_intercambio" />
+        <norm id="n4_subastador_casa" type="permission" role="subastador" mission="m_casacion" />
+        <norm id="n5_gestor_liquida" type="obligation" role="gestor" mission="m_liquidacion" />
+    </normative-specification>
+
+</organisational-specification>

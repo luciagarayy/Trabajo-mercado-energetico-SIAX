@@ -1,0 +1,222 @@
+================================================================================
+GUIA COMPLETA DE EJECUCIONES - COMUNIDAD ENERGETICA (JaCaMo - Version 6)
+================================================================================
+
+Todos los comandos se ejecutan desde la carpeta raiz del proyecto (donde estan
+gradlew.bat, build.gradle y escenario.properties).
+
+NOTAS DE CONSOLA:
+  - En Windows (CMD)     : gradlew.bat ...
+  - En Linux / macOS     : ./gradlew ...
+  - En PowerShell        : rodea cada bandera -D con comillas, por ejemplo:
+                           .\gradlew.bat run "-DnumViviendas=100" "-Dmecanismo=CNP"
+
+================================================================================
+1. EJECUCION NORMAL (CON VISOR WEB)
+================================================================================
+Comando:
+  gradlew.bat run
+
+Que hace:
+  - Lee toda la configuracion de escenario.properties.
+  - Compila, genera comunidad_energetica.jcm y arranca JaCaMo.
+  - Si mostrar_web=true y existe visor.html, abre http://localhost:8080.
+  - Al llegar al periodo 96/96 mantiene el visor abierto hasta pulsar
+    "Cerrar simulacion" en la web o Ctrl+C en la consola.
+  - Si borras visor.html o pones mostrar_web=false, corre igual sin errores.
+
+================================================================================
+2. EJECUCION RAPIDA SIN INTERFAZ WEB (MODO EXPERIMENTO)
+================================================================================
+Comando:
+  gradlew.bat run -DmostrarWeb=false -DpausaMs=0 -DsalirAlFinalizar=true
+
+Que cambia:
+  - Desactiva el servidor HTTP (-DmostrarWeb=false).
+  - Elimina la pausa artificial entre periodos (-DpausaMs=0).
+  - Cierra la JVM automaticamente al acabar el periodo 96 (-DsalirAlFinalizar=true).
+  - Ideal para lanzar pruebas rapidas y scripts en lote.
+
+================================================================================
+3. ELEGIR EL MECANISMO DE MERCADO
+================================================================================
+Opciones validas para -Dmecanismo=:
+  SIN_MERCADO              Linea base sin intercambio P2P (solo bateria y red)
+  SUBASTA_UNIFORME         Subasta doble periodica con precio unico (pay-as-clear)
+  SUBASTA_DISCRIMINATORIA  Subasta doble por parejas (pay-as-bid)
+  CNP                      Contract Net Protocol multi-vendedor
+  BILATERAL                Negociacion bilateral simultanea (Zeuthen)
+
+Ejemplos:
+  gradlew.bat run -Dmecanismo=SIN_MERCADO -DsalirAlFinalizar=true -DmostrarWeb=false -DpausaMs=0
+  gradlew.bat run -Dmecanismo=SUBASTA_UNIFORME
+  gradlew.bat run -Dmecanismo=SUBASTA_DISCRIMINATORIA
+  gradlew.bat run -Dmecanismo=CNP
+  gradlew.bat run -Dmecanismo=BILATERAL
+
+Nota: En SUBASTA_* se instancia el agente subastador; en CNP, BILATERAL y
+SIN_MERCADO no se crea.
+
+================================================================================
+4. CAMBIAR NUMERO DE AGENTES (VIVIENDAS) Y VIVIENDAS POR PLANTA
+================================================================================
+Ejemplo con visor web (100 viviendas en 10 plantas de 10 pisos):
+  gradlew.bat run -DnumViviendas=100 -DviviendasPorPlanta=10
+
+Ejemplo rapido para escala grande (50, 100 o 250 viviendas):
+  gradlew.bat run -DnumViviendas=50  -DviviendasPorPlanta=5  -DmostrarWeb=false -DpausaMs=0 -DlogDetallado=false -DsalirAlFinalizar=true
+  gradlew.bat run -DnumViviendas=100 -DviviendasPorPlanta=10 -DmostrarWeb=false -DpausaMs=0 -DlogDetallado=false -DsalirAlFinalizar=true
+  gradlew.bat run -DnumViviendas=250 -DviviendasPorPlanta=10 -DmostrarWeb=false -DpausaMs=0 -DlogDetallado=false -DsalirAlFinalizar=true
+
+Que se ajusta automaticamente:
+  - Se regenera comunidad_energetica.jcm con vivienda_1..N.
+  - NUM_PLANTAS se recalcula con ceil(N / viviendasPorPlanta).
+  - La potencia del permutador escala sola (si potencia_max_permutador_kw esta vacio):
+    12->36 kW | 50->150 kW | 100->280 kW | 200->500 kW | 250->610 kW.
+  - Las barreras de arranque, fase y casacion y el deadline CNP crecen con N.
+  - Cambiar viviendasPorPlanta cambia que vecinos son afines (misma planta o +/-1)
+    para el Perfil D en CNP y BILATERAL (no altera subastas ni SIN_MERCADO).
+
+Consejo: con N=100 o N=250 desactiva -DlogDetallado=false para no generar logs
+de varios cientos de megas ni ralentizar la simulacion.
+
+================================================================================
+5. CAMBIAR LA SEMILLA (REPLICAS ESTADISTICAS PAREADAS)
+================================================================================
+Ejemplos:
+  gradlew.bat run -Dmecanismo=SUBASTA_UNIFORME -Dsemilla=1 -DmostrarWeb=false -DpausaMs=0 -DsalirAlFinalizar=true
+  gradlew.bat run -Dmecanismo=SUBASTA_UNIFORME -Dsemilla=2 -DmostrarWeb=false -DpausaMs=0 -DsalirAlFinalizar=true
+
+Que cambia:
+  - Regenera perfiles, baterias, paneles (+/-1), valoraciones y curvas de demanda.
+  - Con la misma semilla, los 5 mecanismos comparten exactamente el mismo edificio
+    y las mismas curvas energeticas (comparacion pareada).
+  - Los ficheros CSV y log incluyen _n<N>_s<semilla> en su nombre para no pisarse.
+
+================================================================================
+6. FILTRAR MICRO-VENTAS (UMBRAL MINIMO EN kWh)
+================================================================================
+Por defecto esta en 0.0001 kWh (acepta cualquier cantidad positiva de 4 dec.).
+
+Ejemplos:
+  gradlew.bat run -DminIntercambioKwh=0.01 -Dmecanismo=SUBASTA_UNIFORME
+  gradlew.bat run -DminIntercambioKwh=0.05 -Dmecanismo=CNP
+
+Que cambia:
+  - Ignora ofertas, demandas y acuerdos parciales por debajo de ese umbral en
+    SUBASTA_UNIFORME, SUBASTA_DISCRIMINATORIA, CNP y BILATERAL por igual.
+
+================================================================================
+7. VISOR WEB, PUERTO, VELOCIDAD Y LOG
+================================================================================
+Cambiar puerto si el 8080 esta ocupado:
+  gradlew.bat run -DpuertoWeb=8081
+
+Ver simulacion mas despacio (medio segundo por cada cuarto de hora):
+  gradlew.bat run -DpausaMs=500
+
+Ejecutar con web pero sin generar traza detallada en disco:
+  gradlew.bat run -DlogDetallado=false
+
+Ver rapido y que se cierre solo al terminar:
+  gradlew.bat run -DpausaMs=0 -DsalirAlFinalizar=true
+
+================================================================================
+8. PRUEBAS DE LIMITES FISICOS Y RESERVA DE BATERIA
+================================================================================
+Forzar saturacion del permutador central (E_max = 4 kW * 0.25 h = 1.0000 kWh):
+  gradlew.bat run -DnumViviendas=12 -DpotenciaMaxKw=4 -Dmecanismo=SUBASTA_UNIFORME
+
+Forzar disparos del fusible individual gG (max 0.4000 kWh por vivienda / 15 min):
+  gradlew.bat run -DnumViviendas=12 -DlimiteFusibleKwh=0.4 -Dmecanismo=CNP
+
+Cambiar porcentaje de reserva de bateria para autoconsumo (ej. 30% en vez de 50%):
+  gradlew.bat run -DreservaBatPct=30 -Dmecanismo=SUBASTA_UNIFORME
+
+Nota: aunque pongas -DreservaBatPct=10, Bateria.java aplica un suelo minimo del 20%.
+
+================================================================================
+9. PRUEBAS DE AVERIAS Y TIMEOUTS (Seccion 4.5)
+================================================================================
+Prueba de control por defecto (averia bateria emisora pre-entrega en t>=31):
+  gradlew.bat run -DaveriaBateria=true
+
+Desactivar la prueba de control para lotes estadisticos "limpios":
+  gradlew.bat run -DaveriaBateria=false -DmostrarWeb=false -DpausaMs=0 -DsalirAlFinalizar=true
+
+Averia en instalacion solar (generacion = 0.0000 kWh entre t=49 y t=53):
+  gradlew.bat run -DaveriaSolar=true
+
+Averia en permutador central (sin P2P entre t=61 y t=65):
+  gradlew.bat run -DaveriaPermutador=true
+
+Timeout de una vivienda concreta (vivienda_3 silenciada en t=36):
+  gradlew.bat run -DpruebaTimeout=true -Dmecanismo=CNP
+  gradlew.bat run -DpruebaTimeout=true -Dmecanismo=BILATERAL
+
+Combinar las 3 averias + timeout a la vez:
+  gradlew.bat run -DaveriaBateria=true -DaveriaSolar=true -DaveriaPermutador=true -DpruebaTimeout=true -Dmecanismo=BILATERAL
+
+================================================================================
+10. COMPARATIVA AUTOMATICA DE LOS 5 MECANISMOS (ejecutar_comparativa.bat)
+================================================================================
+Ejecuta en orden: SIN_MERCADO -> SUBASTA_UNIFORME -> SUBASTA_DISCRIMINATORIA ->
+CNP -> BILATERAL (sin web, pausa 0, cierre automatico) y anade cada fila a
+resultados\resumen_comparativo.csv.
+
+Con valores por defecto (N=12, viv/planta=3, semilla=42):
+  ejecutar_comparativa.bat
+
+Pasando numero de viviendas y viviendas por planta por argumento:
+  ejecutar_comparativa.bat 50 5
+  ejecutar_comparativa.bat 100 10
+
+Para lanzar lotes de 20 semillas (Capitulo 6):
+  Abre ejecutar_comparativa.bat y edita la linea:
+    set SEMILLAS=1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+  Si quieres empezar el CSV comparativo limpio, descomenta la linea del /f /q.
+
+================================================================================
+11. TAREAS AUXILIARES DE GRADLE
+================================================================================
+Solo compilar clases Java (sin arrancar JaCaMo):
+  gradlew.bat classes
+
+Solo generar comunidad_energetica.jcm (sin ejecutar la simulacion):
+  gradlew.bat generarJcm -DnumViviendas=50 -DviviendasPorPlanta=5 -Dsemilla=42
+
+Limpiar compilacion previa y logs (no borra resultados/):
+  gradlew.bat clean
+
+Limpiar y recompilar desde cero:
+  gradlew.bat clean classes
+
+================================================================================
+12. RESUMEN RAPIDO DE LAS 17 BANDERAS -D SOPORTADAS
+================================================================================
+  -Dmecanismo=            SIN_MERCADO | SUBASTA_UNIFORME | SUBASTA_DISCRIMINATORIA | CNP | BILATERAL
+  -Dsemilla=              entero largo (ej. 42)
+  -DnumViviendas=         entero >= 2 (ej. 12, 50, 100, 250)
+  -DviviendasPorPlanta=   entero >= 1 (ej. 3, 5, 10)
+  -DminIntercambioKwh=    decimal >= 0.0001 (ej. 0.0001, 0.01, 0.05)
+  -DpotenciaMaxKw=        decimal > 0 (vacio = escalado automatico)
+  -DlimiteFusibleKwh=     decimal > 0 (ej. 2.3 o 0.4)
+  -DreservaBatPct=        entero (suelo interno 20%)
+  -DmostrarWeb=           true | false
+  -DpuertoWeb=            entero (ej. 8080, 8081)
+  -DpausaMs=              entero >= 0 (ms entre periodos)
+  -DlogDetallado=         true | false
+  -DsalirAlFinalizar=     true | false
+  -DaveriaBateria=        true | false
+  -DaveriaSolar=          true | false
+  -DaveriaPermutador=     true | false
+  -DpruebaTimeout=        true | false
+
+================================================================================
+13. COMPROBACION RAPIDA DE VALIDEZ TRAS CADA EJECUCION
+================================================================================
+  - Con tarifas [0.05, 0.20] EUR/kWh (margen 0.15 EUR/kWh), comprueba que en el
+    resumen final se cumple:
+      Ahorro total EUR ~= Energia intercambiada P2P (kWh) * 0.15
+    (Pueden existir diferencias de 0.00001 EUR por el redondeo HALF_UP individual.)
+  - Revisa los archivos creados en resultados/ y log/.

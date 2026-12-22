@@ -1,0 +1,95 @@
+package comunidad;
+
+import cartago.Artifact;
+import cartago.OPERATION;
+import cartago.OpFeedbackParam;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Artefacto InstalacionSolar: calcula la energia fotovoltaica asignada (kWh, 4 dec.)
+ * segun el numero de paneles de 450 Wp de cada vivienda y el clima del periodo.
+ */
+public class InstalacionSolar extends Artifact {
+
+    private final Map<Integer, Integer> panelesPorVivienda = new HashMap<Integer, Integer>();
+    private boolean averiada = false;
+    private double produccionTotalKwh = 0.0;
+
+    void init() {
+        defineObsProperty("estado_solar", "ACTIVO");
+        defineObsProperty("produccion_total_kwh", 0.0);
+    }
+
+    @OPERATION
+    public void registrarPaneles(int idVivienda, int numPaneles) {
+        panelesPorVivienda.put(idVivienda, numPaneles);
+    }
+
+    @OPERATION
+    public void generarEnIntervalo(String clima, int factorSolarPct) {
+        if (averiada) {
+            produccionTotalKwh = 0.0;
+            updateObsProperty("produccion_total_kwh", 0.0);
+            return;
+        }
+
+        double basePanelKwh = obtenerBasePanelKwh(clima);
+        BigDecimal factor = BigDecimal.valueOf(factorSolarPct).divide(BigDecimal.valueOf(100));
+        BigDecimal total = BigDecimal.ZERO;
+
+        for (Integer numPaneles : panelesPorVivienda.values()) {
+            BigDecimal genViv = ConfigSimulacion.redondearKwhBD(
+                    BigDecimal.valueOf(numPaneles)
+                            .multiply(BigDecimal.valueOf(basePanelKwh))
+                            .multiply(factor));
+            total = total.add(genViv);
+        }
+        produccionTotalKwh = ConfigSimulacion.redondearKwhBD(total).doubleValue();
+        updateObsProperty("produccion_total_kwh", produccionTotalKwh);
+    }
+
+    @OPERATION
+    public void generacionAsignada(int idVivienda, String clima, int factorSolarPct,
+                                   OpFeedbackParam<Double> genKwhOut) {
+        if (averiada) {
+            genKwhOut.set(0.0);
+            return;
+        }
+        int numPaneles = panelesPorVivienda.getOrDefault(idVivienda, ConfigSimulacion.PANELES_BASE_POR_VIVIENDA);
+        double basePanelKwh = obtenerBasePanelKwh(clima);
+        BigDecimal genViv = ConfigSimulacion.redondearKwhBD(
+                BigDecimal.valueOf(numPaneles)
+                        .multiply(BigDecimal.valueOf(basePanelKwh))
+                        .multiply(BigDecimal.valueOf(factorSolarPct))
+                        .divide(BigDecimal.valueOf(100)));
+        genKwhOut.set(genViv.doubleValue());
+    }
+
+    @OPERATION
+    public void inyectarAveria() {
+        averiada = true;
+        updateObsProperty("estado_solar", "AVERIADO");
+    }
+
+    @OPERATION
+    public void reparar() {
+        averiada = false;
+        updateObsProperty("estado_solar", "ACTIVO");
+    }
+
+    private double obtenerBasePanelKwh(String clima) {
+        if ("SOL_FUERTE".equalsIgnoreCase(clima)) {
+            return ConfigSimulacion.GEN_PANEL_SOL_FUERTE_KWH;
+        }
+        if ("NUBLADO".equalsIgnoreCase(clima)) {
+            return ConfigSimulacion.GEN_PANEL_NUBLADO_KWH;
+        }
+        if ("NOCHE".equalsIgnoreCase(clima)) {
+            return 0.0;
+        }
+        return ConfigSimulacion.GEN_PANEL_NORMAL_KWH;
+    }
+}

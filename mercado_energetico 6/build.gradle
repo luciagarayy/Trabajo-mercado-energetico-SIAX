@@ -1,0 +1,86 @@
+plugins {
+    id 'java'
+}
+
+defaultTasks 'run'
+
+repositories {
+    mavenCentral()
+    maven { url "https://raw.githubusercontent.com/jacamo-lang/mvn-repo/master" }
+    maven { url "https://repo.gradle.org/gradle/libs-releases" }
+}
+
+dependencies {
+    implementation 'org.jacamo:jacamo:1.3.1'
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir 'src/env'
+            srcDir 'src/java'
+        }
+        resources {
+            srcDir 'src/resources'
+        }
+    }
+}
+
+def propsPermitidas = [
+    'mecanismo',
+    'semilla',
+    'numViviendas',
+    'viviendasPorPlanta',
+    'minIntercambioKwh',
+    'mostrarWeb',
+    'puertoWeb',
+    'pausaMs',
+    'logDetallado',
+    'averiaBateria',
+    'averiaSolar',
+    'averiaPermutador',
+    'pruebaTimeout',
+    'potenciaMaxKw',
+    'limiteFusibleKwh',
+    'reservaBatPct',
+    'salirAlFinalizar'
+]
+
+tasks.register('generarJcm', JavaExec) {
+    group = 'JaCaMo'
+    description = 'Genera comunidad_energetica.jcm a partir de escenario.properties'
+    dependsOn 'classes'
+    mainClass = 'comunidad.GeneradorEscenario'
+    classpath = sourceSets.main.runtimeClasspath
+
+    propsPermitidas.each { prop ->
+        def val = System.getProperty(prop)
+        if (val != null) {
+            systemProperty prop, val
+        }
+    }
+}
+
+tasks.register('run', JavaExec) {
+    group = 'JaCaMo'
+    description = 'Ejecuta la simulacion de la comunidad energetica'
+    dependsOn 'generarJcm'
+    doFirst {
+        mkdir 'log'
+        mkdir 'resultados'
+    }
+    mainClass = 'jacamo.infra.JaCaMoLauncher'
+    args 'comunidad_energetica.jcm'
+    classpath = sourceSets.main.runtimeClasspath
+
+    propsPermitidas.each { prop ->
+        def val = System.getProperty(prop)
+        if (val != null) {
+            systemProperty prop, val
+        }
+    }
+}
+
+tasks.named('clean') {
+    delete 'bin', 'build', 'log'
+}
