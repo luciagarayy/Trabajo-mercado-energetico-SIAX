@@ -1,13 +1,12 @@
-# Caché local de Gradle y compilación de Java en VS Code
-/.gradle/
-/mercado_energetico 5/.gradle/
-/mercado_energetico 5/bin/
-/mercado_energetico 5/build/
+# Gradle y compilación local del IDE
+.gradle/
+build/
+bin/
 
-# GeneradorEscenario crea este archivo antes de ejecutar JaCaMo
-/mercado_energetico 5/comunidad_energetica.jcm
+# GeneradorEscenario reconstruye la descripción de JaCaMo antes de run
+comunidad_energetica.jcm
 
-# Salidas de RecolectorMetricas
-/mercado_energetico 5/log/simulacion_*.log
-/mercado_energetico 5/resultados/metricas_*.csv
-/mercado_energetico 5/resultados/resumen_comparativo.csv
+# Salidas locales de RecolectorMetricas
+**/log/simulacion_*.log
+**/resultados/metricas_*.csv
+**/resultados/resumen_comparativo.csv
