@@ -23,7 +23,7 @@ El proyecto permite comparar bajo las mismas condiciones y semillas cinco escena
 
 ### 1. Ejecutar una simulación con visor web del edificio
 
-Desde la carpeta raíz del proyecto (`mercado_energetico 5/`):
+Desde la carpeta raíz del proyecto (`mercado_energetico/`):
 
 ```cmd
 gradlew.bat run
@@ -52,6 +52,8 @@ gradlew.bat run -DmostrarWeb=false -DpausaMs=0 -DsalirAlFinalizar=true
 ejecutar_comparativa.bat
 ```
 
+Por defecto, el lote usa 3 viviendas por planta y el escenario individual usa 5. Para comparar con el escenario individual de 12 viviendas, ejecuta `ejecutar_comparativa.bat 12 5`.
+
 Ejecuta secuencialmente `SIN_MERCADO`, `SUBASTA_UNIFORME`, `SUBASTA_DISCRIMINATORIA`, `CNP` y `BILATERAL` con la misma semilla y guarda una fila por ejecución en `resultados/resumen_comparativo.csv`.
 
 ---
@@ -59,26 +61,27 @@ Ejecuta secuencialmente `SIN_MERCADO`, `SUBASTA_UNIFORME`, `SUBASTA_DISCRIMINATO
 ## Estructura del proyecto
 
 ```text
-mercado_energetico 5/
+mercado_energetico/
 ├── build.gradle                      Compilación y tareas JaCaMo/Gradle
 ├── escenario.properties              Configuración principal de hiperparámetros
 ├── comunidad_energetica.jcm          Generado automáticamente (no editar a mano)
 ├── visor.html                        Interfaz web opcional del edificio (HTML+CSS+JS)
 ├── ejecutar_comparativa.bat          Lote automático de los 5 mecanismos
 ├── README.md                         Este archivo
-├── HIPERPARAMETROS.md                Guía detallada de parámetros y escenarios
+├── hiperparametros.txt               Guía detallada de parámetros y escenarios
+├── ejecuciones.txt                   Ejemplos de ejecución
 └── src/
     ├── org/
     │   └── comunidad_org.xml         Organización Moise (roles, metas G1-G4 y normas)
     ├── java/
     │   ├── comunidad/
-    │   │   ├── ConfigSimulacion.java     Lectura de escenario.properties y utilidades enteras
+    │   │   ├── ConfigSimulacion.java     Lectura de escenario.properties y precisión decimal
     │   │   └── GeneradorEscenario.java   Genera comunidad_energetica.jcm para N viviendas
     │   └── subasta/
     │       └── casar.java                Acción interna del agente subastador
     ├── env/comunidad/                Los 8 artefactos CArtAgO pasivos
     │   ├── Reloj.java                    Fases, periodos, barreras y parámetros
-    │   ├── PerfilesEnergeticos.java      Curvas sintéticas de demanda (Wh) y clima con semilla
+    │   ├── PerfilesEnergeticos.java      Curvas sintéticas de demanda (kWh) y clima con semilla
     │   ├── InstalacionSolar.java         Paneles 450 Wp y estado operativo solar
     │   ├── Bateria.java                  Servicio de baterías individuales con control de titular
     │   ├── Mercado.java                  Tablón pasivo de órdenes, saldos y reservas atómicas
@@ -90,7 +93,7 @@ mercado_energetico 5/
         ├── subastador.asl                Casación centralizada (solo en modo subasta)
         ├── vivienda.asl                  Ciclo de cada prosumidor (batería, balance y mercado)
         └── inc/
-            ├── comun.asl                 Workspace, envío ACL con bytes y entrega física atómica
+            ├── comun.asl                 Workspace, envío ACL y gestión de la entrega física
             ├── perfiles.asl              Estrategias de precio (A, B, C, D) y afinidad
             ├── subasta.asl               Registro de órdenes en subasta doble
             ├── cnp.asl                   Protocolo CNP multi-vendedor
@@ -102,7 +105,7 @@ mercado_energetico 5/
 ## Arquitectura y convenciones técnicas
 
 * **Agentes vs. Artefactos:** Toda la toma de decisiones (ofertas, negociación, casación y activación de entregas) reside en los agentes Jason (`src/agt/` y la acción interna `subasta/casar.java`). Los 8 artefactos CArtAgO (`src/env/comunidad/`) son instrumentos pasivos sin llamadas ocultas entre sí.
-* **Aritmética en números enteros:** Para evitar errores de redondeo en coma flotante, la energía se calcula en **Wh** (`1 kWh = 1000 Wh`), los precios en **céntimos de €/kWh** (`5` = 0,05 €/kWh; `20` = 0,20 €/kWh) y los importes en **céntimos de €**, redondeando al alza a un mínimo de `1 Wh` o `1 céntimo` cuando el resultado es positivo.
+* **Unidades y precisión.** La energía se expresa en kWh con cuatro decimales. Los precios se expresan en €/kWh y los importes en euros con cinco decimales. Las tarifas iniciales son 0,05 €/kWh por verter y 0,20 €/kWh por comprar.
 * **Privacidad:** `PerfilesEnergeticos` y `Bateria` comprueban `getOpUserName()` para asegurar que cada vivienda solo accede a su propia demanda y batería.
 
 ---
@@ -121,4 +124,4 @@ El programa crea automáticamente dos carpetas en la raíz:
 
 * **El puerto 8080 está ocupado:** cambia `puerto_web=8081` en `escenario.properties` o lanza con `-DpuertoWeb=8081`.
 * **Cambios en `comunidad_energetica.jcm` desaparecen:** es normal; ese archivo se regenera automáticamente en cada ejecución. Edita siempre `escenario.properties`.
-* **Limpia compilaciones antiguas si editas mucho código Java:** ejecuta `gradlew.bat clean classes`.
+* **Limpia compilaciones antiguas si editas mucho código Java:** ejecuta `gradlew.bat clean classes`. Antes guarda las trazas que quieras conservar, ya que `clean` borra `log/`.
