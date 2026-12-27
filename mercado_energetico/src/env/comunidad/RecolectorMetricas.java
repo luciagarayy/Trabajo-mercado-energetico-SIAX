@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -52,7 +53,11 @@ public class RecolectorMetricas extends Artifact {
     private long totalCharsACL = 0L;
     private int totalAcuerdosOk = 0;
     private int totalRechazos = 0;
+    private int totalAvisosBarrera = 0;
     private final Map<String, Integer> rechazosPorMotivo = new HashMap<String, Integer>();
+
+    /** Diferencia maxima (kWh) admitida al comprobar que las cuentas de energia cuadran. */
+    private static final BigDecimal TOLERANCIA_BALANCE_KWH = new BigDecimal("0.001");
 
     private long sumaTiemposMs = 0L;
     private int maxTiempoMs = 0;
@@ -416,6 +421,18 @@ public class RecolectorMetricas extends Artifact {
         anadirEventoWeb(texto);
     }
 
+    /** Alguien no termino a tiempo en una barrera: va siempre al log y se cuenta en el resumen. */
+    @OPERATION
+    public void registrarAvisoBarrera(String texto) {
+        synchronized (lockWeb) {
+            totalAvisosBarrera++;
+        }
+        String linea = "[AVISO BARRERA] " + texto;
+        escribirLog(linea);
+        anadirEventoWeb(linea);
+        log(linea);
+    }
+
     /** Detalle fino de cada agente: solo se escribe al fichero .log si log_detallado=true. */
     @OPERATION
     public void registrarDetalleLog(String texto) {
@@ -497,7 +514,8 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void finalizarYExportar(double compradaRedKwh, double vertidaRedKwh) {
+    public void finalizarYExportar(double compradaRedKwh, double vertidaRedKwh,
+                                   double cargaInicialBatKwh, double cargaFinalBatKwh, double perdidasCargaKwh) {
         double gini;
         double eficienciaPct;
         double autosufPct;
@@ -506,6 +524,10 @@ public class RecolectorMetricas extends Artifact {
         double tiempoMedioMs;
         BigDecimal compRedBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(compradaRedKwh));
         BigDecimal vertRedBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(vertidaRedKwh));
+        BigDecimal cargaIniBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(cargaInicialBatKwh));
+        BigDecimal cargaFinBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(cargaFinalBatKwh));
+        BigDecimal perdidasBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(perdidasCargaKwh));
+        BigDecimal errorBalance;
         BigDecimal ahorroFinal;
         BigDecimal gastoFinal;
         BigDecimal ingresoFinal;
@@ -527,6 +549,10 @@ public class RecolectorMetricas extends Artifact {
             consTotalFinal = consumoTotalKwh;
             casableTotalFinal = energiaCasableMaxKwh;
             p2pTotalFinal = energiaP2PTotalKwh;
+
+            // Lo que entra (sol, red, carga inicial) menos lo que sale (consumo, vertido, carga final, perdidas)
+            errorBalance = genTotalFinal.add(compRedBD).add(cargaIniBD)
+                    .subtract(consTotalFinal).subtract(vertRedBD).subtract(cargaFinBD).subtract(perdidasBD);
 
             eficienciaPct = (casableTotalFinal.signum() > 0)
                     ? (p2pTotalFinal.doubleValue() * 100.0) / casableTotalFinal.doubleValue() : 0.0;
@@ -561,7 +587,7 @@ public class RecolectorMetricas extends Artifact {
         }
 
         log("==========================================================================");
-        log("RESUMEN FINAL - MECANISMO: " + ConfigSimulacion.MECANISMO_ACTIVO
+        log("RESUMEN FINAL - EXPERIMENTO: " + ConfigSimulacion.ID_EXPERIMENTO + " | MECANISMO: " + ConfigSimulacion.MECANISMO_ACTIVO
                 + " | N=" + ConfigSimulacion.NUM_VIVIENDAS
                 + " | Viv/planta=" + ConfigSimulacion.VIVIENDAS_POR_PLANTA
                 + " | Semilla=" + ConfigSimulacion.SEMILLA_ALEATORIA);
@@ -573,6 +599,10 @@ public class RecolectorMetricas extends Artifact {
                 p2pTotalFinal.toPlainString(), eficienciaPct));
         log("Compra red / Vertido red      : " + compRedBD.toPlainString() + " kWh / "
                 + vertRedBD.toPlainString() + " kWh");
+        log("Baterias inicial / final      : " + cargaIniBD.toPlainString() + " kWh / "
+                + cargaFinBD.toPlainString() + " kWh (perdidas de carga: " + perdidasBD.toPlainString() + " kWh)");
+        log("Error de balance energetico   : " + errorBalance.toPlainString() + " kWh");
+        log("Avisos de barrera             : " + totalAvisosBarrera);
         log(String.format(Locale.US, "Autosuficiencia comunitaria   : %.2f %%", autosufPct));
         log("Gasto / Ingreso / Neto        : "
                 + ConfigSimulacion.formatearEur(gastoFinal) + " / "
@@ -595,10 +625,18 @@ public class RecolectorMetricas extends Artifact {
         }
         log("==========================================================================");
 
+        if (errorBalance.abs().compareTo(TOLERANCIA_BALANCE_KWH) > 0) {
+            String aviso = "[AVISO BALANCE] Las cuentas de energia no cuadran: error_balance_kwh="
+                    + errorBalance.toPlainString();
+            escribirLog(aviso);
+            log(aviso);
+        }
+
         exportarCsvIntervalos();
         exportarResumenComparativo(
                 p2pTotalFinal, eficienciaPct, autosufPct, compRedBD, vertRedBD,
-                ahorroFinal, netoFinal, gini, pctVend, pctComp, tiempoMedioMs, mediaPerfil);
+                ahorroFinal, netoFinal, gini, pctVend, pctComp, tiempoMedioMs, mediaPerfil,
+                cargaIniBD, cargaFinBD, perdidasBD, errorBalance);
 
         escribirLog("FIN SIMULACION. Resumen guardado en " + ConfigSimulacion.RUTA_CSV_RESUMEN);
         if (logWriter != null) {
@@ -650,7 +688,8 @@ public class RecolectorMetricas extends Artifact {
             }
             logWriter = new PrintWriter(
                     new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8));
-            escribirLog("INICIO SIMULACION | mecanismo=" + ConfigSimulacion.MECANISMO_ACTIVO
+            escribirLog("INICIO SIMULACION | experimento=" + ConfigSimulacion.ID_EXPERIMENTO
+                    + " | mecanismo=" + ConfigSimulacion.MECANISMO_ACTIVO
                     + " | N=" + ConfigSimulacion.NUM_VIVIENDAS
                     + " | viv/planta=" + ConfigSimulacion.VIVIENDAS_POR_PLANTA
                     + " | semilla=" + ConfigSimulacion.SEMILLA_ALEATORIA
@@ -692,26 +731,60 @@ public class RecolectorMetricas extends Artifact {
         }
     }
 
+    private static final String CABECERA_RESUMEN =
+            "id_experimento,mecanismo,n_viviendas,semilla,energia_p2p_kwh,eficiencia_pct,autosuficiencia_pct,"
+            + "compra_red_kwh,vertido_red_kwh,ahorro_total_eur,beneficio_neto_eur,gini,"
+            + "pct_vendedores,pct_compradores,acuerdos_ok,rechazos,mensajes_acl,chars_acl,"
+            + "tiempo_medio_ms,ahorro_medio_A,ahorro_medio_B,ahorro_medio_C,ahorro_medio_D,"
+            + "carga_inicial_baterias_kwh,carga_final_baterias_kwh,perdidas_carga_kwh,error_balance_kwh,"
+            + "avisos_barrera,clima,pct_perfil_A,pct_perfil_B,pct_perfil_C,pct_perfil_D,"
+            + "porcentaje_baterias,subasta_max_rondas,limite_participantes_ronda";
+
+    /**
+     * Si el resumen existente es de una version con otras columnas, lo renombra (sin borrarlo)
+     * para no mezclar filas que no corresponden con la cabecera.
+     */
+    private void apartarResumenAntiguo(File comp) {
+        if (!comp.isFile()) {
+            return;
+        }
+        try {
+            String cabecera;
+            try (BufferedReader br = Files.newBufferedReader(comp.toPath(), StandardCharsets.UTF_8)) {
+                cabecera = br.readLine();
+            }
+            if (!CABECERA_RESUMEN.equals(cabecera)) {
+                File antiguo = new File(comp.getParentFile(),
+                        "resumen_comparativo_anterior_" + System.currentTimeMillis() + ".csv");
+                Files.move(comp.toPath(), antiguo.toPath());
+                log("[METRICAS] El resumen existente tenia otras columnas; se conserva en " + antiguo.getPath());
+            }
+        } catch (IOException e) {
+            log("[ERROR] No se pudo revisar la cabecera del resumen: " + e.getMessage());
+        }
+    }
+
     private void exportarResumenComparativo(
             BigDecimal p2pTotalKwh, double eficienciaPct, double autosufPct,
             BigDecimal compradaRedKwh, BigDecimal vertidaRedKwh,
             BigDecimal ahorroEur, BigDecimal netoEur, double gini,
-            double pctVend, double pctComp, double tiempoMedioMs, BigDecimal[] mediaPerfil) {
+            double pctVend, double pctComp, double tiempoMedioMs, BigDecimal[] mediaPerfil,
+            BigDecimal cargaIniKwh, BigDecimal cargaFinKwh, BigDecimal perdidasKwh, BigDecimal errorBalanceKwh) {
         File comp = new File(ConfigSimulacion.RUTA_CSV_RESUMEN);
         if (comp.getParentFile() != null) {
             comp.getParentFile().mkdirs();
         }
+        apartarResumenAntiguo(comp);
         boolean existe = comp.exists();
         try (PrintWriter pw = new PrintWriter(
                 new OutputStreamWriter(new FileOutputStream(comp, true), StandardCharsets.UTF_8))) {
             if (!existe) {
-                pw.println("mecanismo,n_viviendas,semilla,energia_p2p_kwh,eficiencia_pct,autosuficiencia_pct,"
-                        + "compra_red_kwh,vertido_red_kwh,ahorro_total_eur,beneficio_neto_eur,gini,"
-                        + "pct_vendedores,pct_compradores,acuerdos_ok,rechazos,mensajes_acl,chars_acl,"
-                        + "tiempo_medio_ms,ahorro_medio_A,ahorro_medio_B,ahorro_medio_C,ahorro_medio_D");
+                pw.println(CABECERA_RESUMEN);
             }
             pw.printf(Locale.US,
-                    "%s,%d,%d,%s,%.2f,%.2f,%s,%s,%s,%s,%.4f,%.2f,%.2f,%d,%d,%d,%d,%.2f,%s,%s,%s,%s%n",
+                    "%s,%s,%d,%d,%s,%.2f,%.2f,%s,%s,%s,%s,%.4f,%.2f,%.2f,%d,%d,%d,%d,%.2f,%s,%s,%s,%s,"
+                            + "%s,%s,%s,%s,%d,%s,%d,%d,%d,%d,%d,%d,%d%n",
+                    ConfigSimulacion.ID_EXPERIMENTO,
                     ConfigSimulacion.MECANISMO_ACTIVO,
                     ConfigSimulacion.NUM_VIVIENDAS,
                     ConfigSimulacion.SEMILLA_ALEATORIA,
@@ -733,7 +806,20 @@ public class RecolectorMetricas extends Artifact {
                     ConfigSimulacion.formatearEur(mediaPerfil[0]),
                     ConfigSimulacion.formatearEur(mediaPerfil[1]),
                     ConfigSimulacion.formatearEur(mediaPerfil[2]),
-                    ConfigSimulacion.formatearEur(mediaPerfil[3]));
+                    ConfigSimulacion.formatearEur(mediaPerfil[3]),
+                    cargaIniKwh.toPlainString(),
+                    cargaFinKwh.toPlainString(),
+                    perdidasKwh.toPlainString(),
+                    errorBalanceKwh.toPlainString(),
+                    totalAvisosBarrera,
+                    ConfigSimulacion.CLIMA_SIMULACION,
+                    ConfigSimulacion.PCT_PERFIL_A,
+                    ConfigSimulacion.PCT_PERFIL_B,
+                    ConfigSimulacion.PCT_PERFIL_C,
+                    ConfigSimulacion.PCT_PERFIL_D,
+                    ConfigSimulacion.PORCENTAJE_BATERIAS,
+                    ConfigSimulacion.SUBASTA_MAX_RONDAS,
+                    ConfigSimulacion.LIMITE_PARTICIPANTES_RONDA);
             log("[METRICAS] Fila anadida a: " + comp.getPath());
         } catch (IOException e) {
             log("[ERROR] No se pudo escribir resumen_comparativo.csv: " + e.getMessage());

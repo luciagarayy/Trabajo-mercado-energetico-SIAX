@@ -33,7 +33,7 @@
 
         .print("[SUBASTADOR] Listo para casacion periodica (min_kwh=", MinKwh, ").").
 
-+!ejecutar_casacion(T, Modalidad)
++!ejecutar_casacion(T, R, Modalidad)
     :   min_kwh(MinKwh) & art_mercado(ArtMercado) & art_metricas(ArtMetricas)
     <-  // 1. Consultar ordenes en el artefacto pasivo Mercado
         obtenerOrdenesCompra(CIds, CCants, CPrecios)[artifact_id(ArtMercado)];
@@ -43,17 +43,18 @@
         subasta.casar(Modalidad, MinKwh, CIds, CCants, CPrecios, VIds, VCants, VPrecios, Acuerdos);
 
         .length(Acuerdos, NumAc);
-        .concat("[SUBASTADOR] t=", T + 1, " modalidad=", Modalidad, " | acuerdos casados=", NumAc, MsgLog);
+        .concat("[SUBASTADOR] t=", T + 1, " ronda=", R, " modalidad=", Modalidad, " | acuerdos casados=", NumAc, MsgLog);
         registrarDetalleLog(MsgLog)[artifact_id(ArtMetricas)];
 
         // 3. Ejecutar cada entrega fisica y notificar a las viviendas
-        !procesar_lista_acuerdos(T, 1, Acuerdos);
-        !enviar_acl(gestor_comunidad, tell, casacion_terminada(T)).
+        !procesar_lista_acuerdos(T, R, 1, Acuerdos, 0, NumOk);
+        !enviar_acl(gestor_comunidad, tell, casacion_terminada(T, R, NumOk)).
 
-+!procesar_lista_acuerdos(_T, _Seq, []).
+// NumOk = entregas completadas en la ronda (el gestor decide con ello si abre otra)
++!procesar_lista_acuerdos(_T, _R, _Seq, [], NumOk, NumOk).
 
-+!procesar_lista_acuerdos(T, Seq, [acuerdo(IdV, IdC, Q, P) | Resto])
-    <-  .concat("sub_", T, "_", Seq, "_", IdV, "_", IdC, IdAc);
++!procesar_lista_acuerdos(T, R, Seq, [acuerdo(IdV, IdC, Q, P) | Resto], OkPrev, NumOk)
+    <-  .concat("sub_", T, "_r", R, "_", Seq, "_", IdV, "_", IdC, IdAc);
         !ejecutar_entrega_fisica(T, IdAc, IdV, IdC, Q, P, QEf, Exito, Motivo);
 
         .concat("vivienda_", IdV, StrV);
@@ -62,14 +63,16 @@
         .term2string(AgC, StrC);
 
         if (Exito) {
+            OkNuevo = OkPrev + 1;
             !enviar_acl(AgV, tell, resultado_subasta(T, venta, IdC, QEf, P, ok));
             !enviar_acl(AgC, tell, resultado_subasta(T, compra, IdV, QEf, P, ok));
         } else {
+            OkNuevo = OkPrev;
             !enviar_acl(AgV, tell, resultado_subasta(T, venta, IdC, 0.0, 0.0, rechazado(Motivo)));
             !enviar_acl(AgC, tell, resultado_subasta(T, compra, IdV, 0.0, 0.0, rechazado(Motivo)));
         };
 
-        !procesar_lista_acuerdos(T, Seq + 1, Resto).
+        !procesar_lista_acuerdos(T, R, Seq + 1, Resto, OkNuevo, NumOk).
 
 { include("$jacamoJar/templates/common-cartago.asl") }
 { include("$jacamoJar/templates/common-moise.asl") }

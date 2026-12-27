@@ -1,39 +1,45 @@
 // ============================================================================
 // MODULO: subasta.asl (Version 6)
-// Envio de ordenes de compra y venta (kWh, EUR/kWh) al artefacto pasivo Mercado,
-// respetando el umbral comun minimo_intercambio_kwh.
+// Envio de ordenes de compra y venta (kWh, EUR/kWh) al artefacto pasivo Mercado
+// en cada ronda. Solo se vende energia de bateria por encima de la reserva.
 // ============================================================================
 
-+!participar_subasta_doble(T)
-    :   id_vivienda(Id) & balance_actual(Bal) & bateria_ofertable(BatOf) &
-        min_kwh(MinKwh) & art_red(ArtRed) & art_mercado(ArtMercado) & art_metricas(ArtMetricas)
+// Se calcula en cada ronda lo que falta por comprar o queda por vender: quien no ha casado
+// (o solo en parte) vuelve a entrar en la siguiente ronda.
++!participar_subasta_doble(T, R)
+    :   id_vivienda(Id) & tiene_bateria(TieneBat) & min_kwh(MinKwh) &
+        art_red(ArtRed) & art_mercado(ArtMercado) & art_bat(ArtBat)
     <-  obtenerPrecios(PVenta, PCompra)[artifact_id(ArtRed)];
-        if (Bal < -0.0000001) {
-            Dem = math.round((-Bal) * 10000) / 10000;
-            if (Dem >= MinKwh - 0.0000001) {
+        obtenerDeficitPendiente(Id, Dem)[artifact_id(ArtMercado)];
+        if (Dem > 0.0000001) {
+            // En la ronda 1 se envia aunque no llegue al minimo: el Mercado responde el motivo
+            if (R == 1 | Dem >= MinKwh - 0.0000001) {
                 !calcular_oferta_compra(PVenta, PCompra, PMax);
-                registrarOrdenCompra(Id, Dem, PMax)[artifact_id(ArtMercado)];
-                .term2string(orden_compra(Id, Dem, PMax), Txt);
-                .length(Txt, Chars);
-                registrarMensajeACL(Chars)[artifact_id(ArtMetricas)];
-                .concat("[SUBASTA] t=", T + 1, " vivienda_", Id, " registra COMPRA ", Dem,
-                        " kWh a max ", PMax, " EUR/kWh", MsgLog);
-                registrarDetalleLog(MsgLog)[artifact_id(ArtMetricas)];
+                registrarOrdenCompra(T, R, Id, Dem, PMax, Aceptada, Motivo)[artifact_id(ArtMercado)];
+                !anotar_orden(T, R, "COMPRA", orden_compra(Id, Dem, PMax), Dem, PMax, Aceptada, Motivo);
             };
-        } elif (Bal > 0.0000001 | BatOf > 0.0000001) {
-            if (Bal > 0.0) { Exc = Bal; } else { Exc = 0.0; };
-            TotalOf = math.round((Exc + BatOf) * 10000) / 10000;
-            if (TotalOf >= MinKwh - 0.0000001) {
+        } elif (TieneBat) {
+            // La oferta publicada baja con cada venta; una bateria averiada ya no ofrece nada
+            consultarOfertaBateria(Id, OfMercado)[artifact_id(ArtMercado)];
+            consultarExcedenteOfertable(Id, OfBateria)[artifact_id(ArtBat)];
+            .min([OfMercado, OfBateria], Of);
+            if (Of > 0.0000001 & (R == 1 | Of >= MinKwh - 0.0000001)) {
                 !calcular_oferta_venta(PVenta, PCompra, PMin);
-                registrarOrdenVenta(Id, TotalOf, PMin)[artifact_id(ArtMercado)];
-                .term2string(orden_venta(Id, TotalOf, PMin), Txt);
-                .length(Txt, Chars);
-                registrarMensajeACL(Chars)[artifact_id(ArtMetricas)];
-                .concat("[SUBASTA] t=", T + 1, " vivienda_", Id, " registra VENTA ", TotalOf,
-                        " kWh (dir=", Exc, ", bat=", BatOf, ") a min ", PMin, " EUR/kWh", MsgLog);
-                registrarDetalleLog(MsgLog)[artifact_id(ArtMetricas)];
+                registrarOrdenVenta(T, R, Id, Of, PMin, Aceptada, Motivo)[artifact_id(ArtMercado)];
+                !anotar_orden(T, R, "VENTA", orden_venta(Id, Of, PMin), Of, PMin, Aceptada, Motivo);
             };
         }.
+
+// Contabiliza el mensaje y deja en el log si la orden se ha aceptado o por que no
++!anotar_orden(T, R, Tipo, Orden, Q, P, Aceptada, Motivo)
+    :   id_vivienda(Id) & art_metricas(ArtMetricas)
+    <-  .term2string(Orden, Txt);
+        .length(Txt, Chars);
+        registrarMensajeACL(Chars)[artifact_id(ArtMetricas)];
+        if (Aceptada) { Estado = "ACEPTADA"; } else { .concat("RECHAZADA (", Motivo, ")", Estado); };
+        .concat("[SUBASTA] t=", T + 1, " ronda=", R, " vivienda_", Id, " orden de ", Tipo, " ", Q,
+                " kWh a ", P, " EUR/kWh: ", Estado, MsgLog);
+        registrarDetalleLog(MsgLog)[artifact_id(ArtMetricas)].
 
 +resultado_subasta(T, Tipo, Otro, Q, P, Estado)
     :   id_vivienda(Id) & art_metricas(ArtMetricas)

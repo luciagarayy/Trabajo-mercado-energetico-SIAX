@@ -64,8 +64,7 @@
         registrarBateria(Id, TieneBat, CapBat, SocIni)[artifact_id(ArtBat)];
         registrarVivienda(Id, Perfil, Planta, NumPaneles, TieneBat, CapBat, SocIni)[artifact_id(ArtMetricas)];
 
-        +balance_actual(0.0);
-        +bateria_ofertable(0.0);
+        +ultimo_periodo(-1);
 
         confirmarListo(Id)[artifact_id(ArtReloj)].
 
@@ -83,7 +82,22 @@
 // FASE 1 (G1): GENERACION SOLAR, DEMANDA Y GESTION PREVIA DE BATERIA
 // ----------------------------------------------------------------------------
 +fase("FASE_1_BATERIAS")
-    :   intervalo(T) & id_vivienda(Id) & tiene_bateria(TieneBat) &
+    :   intervalo(T)
+    <-  ?ultimo_periodo(Ult);
+        if (T > Ult) {
+            -+ultimo_periodo(T);
+            !fase1_desde(Ult + 1, T);
+        }.
+
+// Normalmente solo el periodo T. Si la vivienda iba tan retrasada que se salto alguno,
+// calcula tambien su produccion y consumo para que se liquiden con la red.
++!fase1_desde(T, Fin) : T > Fin <- true.
++!fase1_desde(T, Fin)
+    <-  !fase1(T);
+        !fase1_desde(T + 1, Fin).
+
++!fase1(T)
+    :   id_vivienda(Id) & tiene_bateria(TieneBat) & art_mercado(ArtMercado) &
         art_reloj(ArtReloj) & art_perfiles(ArtPerfiles) &
         art_solar(ArtSolar) & art_bat(ArtBat) & art_metricas(ArtMetricas)
     <-  .abolish(en_timeout_prueba(_));
@@ -128,70 +142,59 @@
         };
 
         Bal = math.round((Diff + Beta) * 10000) / 10000;
-        -+balance_actual(Bal);
         registrarEnergiaIntervalo(Id, Gi, Di, Bal)[artifact_id(ArtMetricas)];
+        publicarBalance(T, Id, Bal)[artifact_id(ArtMercado)];
+        -+balance_actual(T, Bal);
 
         .concat("[FASE 1] t=", T + 1, " vivienda_", Id, " | gen=", Gi, " kWh | dem=", Di,
                 " kWh | beta=", Beta, " kWh | bal=", Bal, " kWh", MsgF1);
         registrarDetalleLog(MsgF1)[artifact_id(ArtMetricas)];
 
-        confirmarFinFase(Id)[artifact_id(ArtReloj)].
+        confirmarFinFase(Id, T, "FASE_1_BATERIAS")[artifact_id(ArtReloj)].
 
 // ----------------------------------------------------------------------------
-// FASE 2 (G2): PUBLICACION DE BALANCES Y EXCEDENTE DE BATERIA (> reserva)
+// FASE 2 (G2): OFERTA DE BATERIA (> reserva). Es lo unico que se vende a vecinos:
+// el excedente solar que no cupo en la bateria (o de quien no tiene) se vierte a la red.
+// Si la vivienda aun no ha acabado la fase 1 de este periodo, no participa.
 // ----------------------------------------------------------------------------
 +fase("FASE_2_BALANCES")
-    :   intervalo(T) & id_vivienda(Id) & balance_actual(Bal) & tiene_bateria(TieneBat) &
+    :   intervalo(T) & id_vivienda(Id) & balance_actual(T, Bal) & tiene_bateria(TieneBat) &
         art_bat(ArtBat) & art_mercado(ArtMercado) & art_reloj(ArtReloj) & art_metricas(ArtMetricas)
     <-  if (TieneBat & Bal >= -0.0000001) {
             consultarExcedenteOfertable(Id, BatOf)[artifact_id(ArtBat)];
         } else {
             BatOf = 0.0;
         };
-        -+bateria_ofertable(BatOf);
-        publicarSaldo(Id, Bal, BatOf)[artifact_id(ArtMercado)];
+        publicarOfertaBateria(T, Id, BatOf)[artifact_id(ArtMercado)];
 
         .concat("[FASE 2] t=", T + 1, " vivienda_", Id, " | bal=", Bal, " kWh | bat_ofertable=", BatOf, " kWh", MsgF2);
         registrarDetalleLog(MsgF2)[artifact_id(ArtMetricas)];
 
-        confirmarFinFase(Id)[artifact_id(ArtReloj)].
+        confirmarFinFase(Id, T, "FASE_2_BALANCES")[artifact_id(ArtReloj)].
 
 // ----------------------------------------------------------------------------
 // FASE 3 (G3): INTERCAMBIO INTERNO SEGUN MECANISMO ACTIVO
+// En la prueba de timeout la vivienda no responde ni confirma: el gestor la deja fuera.
 // ----------------------------------------------------------------------------
 +fase("FASE_3_INTERCAMBIO")
-    :   intervalo(T) & mecanismo_activo(Mec)
-    <-  !despachar_mecanismo(T, Mec).
-
-+!despachar_mecanismo(_T, "SIN_MERCADO") <- true.
-
-+!despachar_mecanismo(T, Mec)
-    :   (Mec == "SUBASTA_UNIFORME" | Mec == "SUBASTA_DISCRIMINATORIA") &
-        id_vivienda(Id) & art_reloj(ArtReloj)
-    <-  if (not en_timeout_prueba(T)) {
-            !participar_subasta_doble(T);
-        };
-        confirmarFinFase(Id)[artifact_id(ArtReloj)].
-
-+!despachar_mecanismo(T, "CNP")
-    :   id_vivienda(Id) & art_mercado(ArtMercado) & art_reloj(ArtReloj)
+    :   intervalo(T) & mecanismo_activo(Mec) & (Mec == "CNP" | Mec == "BILATERAL") &
+        id_vivienda(Id) & art_mercado(ArtMercado) & art_reloj(ArtReloj)
     <-  obtenerDeficitPendiente(Id, Def)[artifact_id(ArtMercado)];
-        if (Def > 0.0000001) {
-            if (not en_timeout_prueba(T)) {
+        if (Def > 0.0000001 & not en_timeout_prueba(T)) {
+            if (Mec == "CNP") {
                 !participar_cnp(T, Def);
-            };
-            confirmarFinFase(Id)[artifact_id(ArtReloj)];
-        }.
-
-+!despachar_mecanismo(T, "BILATERAL")
-    :   id_vivienda(Id) & art_mercado(ArtMercado) & art_reloj(ArtReloj)
-    <-  obtenerDeficitPendiente(Id, Def)[artifact_id(ArtMercado)];
-        if (Def > 0.0000001) {
-            if (not en_timeout_prueba(T)) {
+            } else {
                 !participar_bilateral(T);
             };
-            confirmarFinFase(Id)[artifact_id(ArtReloj)];
+            confirmarFinFase(Id, T, "FASE_3_INTERCAMBIO")[artifact_id(ArtReloj)];
         }.
+
+// Subasta uniforme y discriminatoria: el Reloj anuncia cada ronda
++ronda_subasta(T, R)
+    :   R > 0 & not en_timeout_prueba(T) & id_vivienda(Id) & art_reloj(ArtReloj)
+    <-  !participar_subasta_doble(T, R);
+        .concat("RONDA_", R, Clave);
+        confirmarFinFase(Id, T, Clave)[artifact_id(ArtReloj)].
 
 { include("$jacamoJar/templates/common-cartago.asl") }
 { include("$jacamoJar/templates/common-moise.asl") }

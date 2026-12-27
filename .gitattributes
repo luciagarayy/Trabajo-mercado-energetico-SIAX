@@ -1,2 +1,3 @@
 # El lanzador de Linux y WSL necesita finales de línea LF.
 gradlew text eol=lf
+ejecutar.sh text eol=lf

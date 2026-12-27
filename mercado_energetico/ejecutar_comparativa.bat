@@ -14,7 +14,7 @@ if "%VIV_PLANTA%"=="" set VIV_PLANTA=3
 
 REM Cambia estas variables para lanzar lotes de 20 semillas o filtrar micro-ventas
 set SEMILLAS=42
-set MIN_KWH=0.0001
+set MIN_KWH=0.01
 set LOG_DETALLADO=true
 
 REM Descomenta la siguiente linea SOLO si quieres empezar resumen_comparativo.csv desde cero:
@@ -31,7 +31,7 @@ for %%S in (%SEMILLAS%) do (
         echo ------------------------------------------------------------------------
         echo [EJECUTANDO] Mecanismo=%%M ^| N=%NUM_VIV% ^| Viv/planta=%VIV_PLANTA% ^| Semilla=%%S
         echo ------------------------------------------------------------------------
-        call gradlew.bat run -Dmecanismo=%%M -Dsemilla=%%S -DnumViviendas=%NUM_VIV% -DviviendasPorPlanta=%VIV_PLANTA% -DminIntercambioKwh=%MIN_KWH% -DmostrarWeb=false -DpausaMs=0 -DlogDetallado=%LOG_DETALLADO% -DsalirAlFinalizar=true
+        call gradlew.bat run -Dmecanismo=%%M -Dsemilla=%%S -DnumViviendas=%NUM_VIV% -DviviendasPorPlanta=%VIV_PLANTA% -DminIntercambioKwh=%MIN_KWH% -DaveriaBateria=false -DmostrarWeb=false -DpausaMs=0 -DlogDetallado=%LOG_DETALLADO% -DsalirAlFinalizar=true
         if errorlevel 1 (
             echo [ERROR] Fallo en el escenario %%M ^(semilla %%S^)
             exit /b 1

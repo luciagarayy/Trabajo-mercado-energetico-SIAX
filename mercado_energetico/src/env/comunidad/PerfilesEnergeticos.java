@@ -55,6 +55,7 @@ public class PerfilesEnergeticos extends Artifact {
                     climaIntervalo[t] = "NORMAL";
                 }
             } else {
+                // SOL_FUERTE, NORMAL o NUBLADO: ConfigSimulacion ya ha rechazado cualquier otro valor
                 climaIntervalo[t] = ConfigSimulacion.CLIMA_SIMULACION;
             }
         }
@@ -128,8 +129,7 @@ public class PerfilesEnergeticos extends Artifact {
             climaOut.set(climaIntervalo[intervalo]);
             factorSolarOut.set(factorSolarPct[intervalo]);
         } else {
-            climaOut.set("NORMAL");
-            factorSolarOut.set(0);
+            failed("Intervalo " + intervalo + " fuera de la simulacion: no hay clima definido");
         }
     }
 }

@@ -1,6 +1,9 @@
 package comunidad;
 
 import cartago.Artifact;
+import cartago.GUARD;
+import cartago.INTERNAL_OPERATION;
+import cartago.LINK;
 import cartago.OPERATION;
 import cartago.OpFeedbackParam;
 
@@ -8,6 +11,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +20,9 @@ import java.util.Set;
  * Artefacto Mercado (estrictamente pasivo):
  * guarda saldos (kWh, 4 dec.), ordenes declaradas (EUR/kWh, 5 dec.) y reservas atomicas
  * con idempotencia por idAcuerdo y control de minimo_intercambio_kwh.
+ *
+ * Entre vecinos solo se vende energia de bateria por encima de la reserva. El excedente solar
+ * que no cupo en la bateria queda en el saldo directo y se vierte a la red en la liquidacion.
  */
 public class Mercado extends Artifact {
 
@@ -35,17 +42,36 @@ public class Mercado extends Artifact {
         int idVendedor;
         int idComprador;
         double qReservadaKwh;
-        double deDirectoKwh;
-        double deBateriaKwh;
+        String solicitante;         // agente que hizo la reserva: el unico que puede ejecutarla
+        boolean descuentoAutorizado; // evita descontar dos veces la misma venta de la bateria
 
-        Reserva(int idVendedor, int idComprador, double qReservadaKwh, double deDirectoKwh, double deBateriaKwh) {
+        Reserva(int idVendedor, int idComprador, double qReservadaKwh, String solicitante) {
             this.idVendedor = idVendedor;
             this.idComprador = idComprador;
             this.qReservadaKwh = qReservadaKwh;
-            this.deDirectoKwh = deDirectoKwh;
-            this.deBateriaKwh = deBateriaKwh;
+            this.solicitante = solicitante;
         }
     }
+
+    /** Saldo de una vivienda que termino la fase 1 cuando su periodo ya estaba liquidado. */
+    private static class SaldoAtrasado {
+        int intervalo;
+        int idAgente;
+        double saldoKwh;
+
+        SaldoAtrasado(int intervalo, int idAgente, double saldoKwh) {
+            this.intervalo = intervalo;
+            this.idAgente = idAgente;
+            this.saldoKwh = saldoKwh;
+        }
+    }
+
+    private int intervaloActual = -1;
+    private boolean intercambioAbierto = false;
+    private boolean cierreForzado = false;
+    private final Set<Integer> viviendasExcluidas = new HashSet<Integer>();
+    private final Set<Integer> viviendasLiquidadas = new HashSet<Integer>();
+    private final List<SaldoAtrasado> saldosAtrasados = new ArrayList<SaldoAtrasado>();
 
     private final Map<Integer, Double> balanceInicialKwh = new HashMap<Integer, Double>();
     private final Map<Integer, Double> saldoDirectoKwh = new HashMap<Integer, Double>();
@@ -53,6 +79,13 @@ public class Mercado extends Artifact {
 
     private final List<Orden> ordenesCompra = new ArrayList<Orden>();
     private final List<Orden> ordenesVenta = new ArrayList<Orden>();
+
+    // Rondas de la subasta (limite de participantes por orden de llegada)
+    private int rondaAbierta = 0;
+    private int plazasLibres = 0;
+    private final Set<Integer> plazasGuardadas = new HashSet<Integer>();
+    private final Set<Integer> participantesRonda = new HashSet<Integer>();
+    private final Set<Integer> enEspera = new LinkedHashSet<Integer>();
 
     private final Map<String, Reserva> reservasActivas = new HashMap<String, Reserva>();
     private final Set<String> acuerdosFinalizados = new HashSet<String>();
@@ -64,7 +97,11 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void reiniciarIntervalo() {
+    public void reiniciarIntervalo(int intervalo) {
+        intervaloActual = intervalo;
+        intercambioAbierto = false;
+        viviendasExcluidas.clear();
+        viviendasLiquidadas.clear();
         balanceInicialKwh.clear();
         saldoDirectoKwh.clear();
         ofertaBateriaKwh.clear();
@@ -72,19 +109,46 @@ public class Mercado extends Artifact {
         ordenesVenta.clear();
         reservasActivas.clear();
         acuerdosFinalizados.clear();
+        rondaAbierta = 0;
+        plazasGuardadas.clear();
+        participantesRonda.clear();
+        enEspera.clear();
 
         updateObsProperty("num_ordenes_compra", 0);
         updateObsProperty("num_ordenes_venta", 0);
         updateObsProperty("balance_comunitario_kwh", 0.0);
     }
 
+    /**
+     * Balance de la vivienda al acabar la fase 1. Si llega cuando su periodo ya se ha liquidado,
+     * se guarda como atrasado para que el gestor lo liquide con la red y no se pierda energia.
+     */
     @OPERATION
-    public void publicarSaldo(int idAgente, double balanceKwh, double energiaBateriaOfertableKwh) {
+    public void publicarBalance(int intervalo, int idAgente, double balanceKwh) {
         double bal = ConfigSimulacion.redondearKwh(balanceKwh);
-        double batOf = Math.max(0.0, ConfigSimulacion.redondearKwh(energiaBateriaOfertableKwh));
+        if (intervalo != intervaloActual || viviendasLiquidadas.contains(idAgente)) {
+            saldosAtrasados.add(new SaldoAtrasado(intervalo, idAgente, bal));
+            return;
+        }
         balanceInicialKwh.put(idAgente, bal);
         saldoDirectoKwh.put(idAgente, bal);
-        ofertaBateriaKwh.put(idAgente, batOf);
+    }
+
+    /** Energia de bateria por encima de la reserva: lo unico que se puede vender a vecinos. */
+    @OPERATION
+    public void publicarOfertaBateria(int intervalo, int idAgente, double energiaBateriaOfertableKwh) {
+        if (intervalo == intervaloActual && !viviendasExcluidas.contains(idAgente)) {
+            ofertaBateriaKwh.put(idAgente,
+                    Math.max(0.0, ConfigSimulacion.redondearKwh(energiaBateriaOfertableKwh)));
+        }
+    }
+
+    /** Vivienda que no confirmo a tiempo: no compra ni vende mas en este periodo. */
+    @OPERATION
+    public void excluirVivienda(int idAgente) {
+        viviendasExcluidas.add(idAgente);
+        enEspera.remove(idAgente);
+        ofertaBateriaKwh.put(idAgente, 0.0);
     }
 
     @OPERATION
@@ -100,18 +164,12 @@ public class Mercado extends Artifact {
 
     @OPERATION
     public void calcularMaximoCasable(OpFeedbackParam<Double> maxKwhOut) {
+        // Oferta = solo bateria por encima de la reserva (el excedente solar directo va a la red)
         BigDecimal ofertaTotal = BigDecimal.ZERO;
         BigDecimal deficitTotal = BigDecimal.ZERO;
-        for (Map.Entry<Integer, Double> entry : balanceInicialKwh.entrySet()) {
-            int id = entry.getKey();
-            double b = entry.getValue();
-            double bat = ofertaBateriaKwh.getOrDefault(id, 0.0);
-            if (b < -ConfigSimulacion.EPS_KWH) {
-                deficitTotal = deficitTotal.add(BigDecimal.valueOf(-b));
-            } else {
-                ofertaTotal = ofertaTotal.add(BigDecimal.valueOf(Math.max(0.0, b)))
-                        .add(BigDecimal.valueOf(bat));
-            }
+        for (int id : balanceInicialKwh.keySet()) {
+            deficitTotal = deficitTotal.add(BigDecimal.valueOf(deficitActivo(id)));
+            ofertaTotal = ofertaTotal.add(BigDecimal.valueOf(ofertaBateriaKwh.getOrDefault(id, 0.0)));
         }
         BigDecimal eMax = BigDecimal.valueOf(ConfigSimulacion.E_MAX_INTERVALO_KWH);
         double maxTeorico = ConfigSimulacion.redondearKwhBD(ofertaTotal.min(deficitTotal).min(eMax)).doubleValue();
@@ -119,35 +177,29 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void consultarSaldo(int idAgente, OpFeedbackParam<Double> directoOut,
-                               OpFeedbackParam<Double> bateriaOut) {
-        directoOut.set(saldoDirectoKwh.getOrDefault(idAgente, 0.0));
+    public void consultarOfertaBateria(int idAgente, OpFeedbackParam<Double> bateriaOut) {
         bateriaOut.set(ofertaBateriaKwh.getOrDefault(idAgente, 0.0));
     }
 
     @OPERATION
     public void obtenerDeficitPendiente(int idAgente, OpFeedbackParam<Double> deficitOut) {
-        double saldo = saldoDirectoKwh.getOrDefault(idAgente, 0.0);
-        if (saldo < -ConfigSimulacion.EPS_KWH) {
-            deficitOut.set(ConfigSimulacion.redondearKwh(-saldo));
-        } else {
-            deficitOut.set(0.0);
-        }
+        deficitOut.set(deficitActivo(idAgente));
     }
 
+    /** Viviendas con deficit que participan en el periodo (las que tienen que confirmar en CNP y BILATERAL). */
     @OPERATION
-    public void obtenerNumCompradoresActivos(OpFeedbackParam<Integer> numOut) {
-        int count = 0;
-        for (Double s : saldoDirectoKwh.values()) {
-            if (s < -ConfigSimulacion.EPS_KWH) {
-                count++;
+    public void obtenerCompradoresActivos(OpFeedbackParam<Object[]> idsOut) {
+        List<Integer> ids = new ArrayList<Integer>();
+        for (int id = 1; id <= ConfigSimulacion.NUM_VIVIENDAS; id++) {
+            if (deficitActivo(id) > ConfigSimulacion.EPS_KWH) {
+                ids.add(id);
             }
         }
-        numOut.set(count);
+        idsOut.set(ids.toArray());
     }
 
     /**
-     * Lista de vendedores con energia disponible >= minimo_intercambio_kwh.
+     * Lista de vendedores con bateria disponible >= minimo_intercambio_kwh.
      * No expone precios privados.
      */
     @OPERATION
@@ -155,51 +207,168 @@ public class Mercado extends Artifact {
                                             OpFeedbackParam<Object[]> cantidadesOut) {
         List<Integer> ids = new ArrayList<Integer>();
         List<Double> cants = new ArrayList<Double>();
-        double minKwh = ConfigSimulacion.MINIMO_INTERCAMBIO_KWH;
-
         for (int id = 1; id <= ConfigSimulacion.NUM_VIVIENDAS; id++) {
-            double dir = Math.max(0.0, saldoDirectoKwh.getOrDefault(id, 0.0));
-            double bat = Math.max(0.0, ofertaBateriaKwh.getOrDefault(id, 0.0));
-            double total = ConfigSimulacion.redondearKwh(dir + bat);
-            if (total >= minKwh - ConfigSimulacion.EPS_KWH && total > ConfigSimulacion.EPS_KWH) {
+            double bat = ofertaBateriaKwh.getOrDefault(id, 0.0);
+            if (alcanzaMinimo(bat)) {
                 ids.add(id);
-                cants.add(total);
+                cants.add(bat);
             }
         }
         idsOut.set(ids.toArray());
         cantidadesOut.set(cants.toArray());
     }
 
-    // --- Libro pasivo de ordenes para la subasta doble ---
+    private double deficitActivo(int idAgente) {
+        double saldo = saldoDirectoKwh.getOrDefault(idAgente, 0.0);
+        if (viviendasExcluidas.contains(idAgente) || saldo >= -ConfigSimulacion.EPS_KWH) {
+            return 0.0;
+        }
+        return ConfigSimulacion.redondearKwh(-saldo);
+    }
+
+    private static boolean alcanzaMinimo(double kwh) {
+        return kwh > ConfigSimulacion.EPS_KWH
+                && kwh >= ConfigSimulacion.MINIMO_INTERCAMBIO_KWH - ConfigSimulacion.EPS_KWH;
+    }
+
+    private static boolean precioEnBanda(double eur) {
+        return eur >= ConfigSimulacion.PRECIO_RED_VENTA_EUR - ConfigSimulacion.EPS_EUR
+                && eur <= ConfigSimulacion.PRECIO_RED_COMPRA_EUR + ConfigSimulacion.EPS_EUR;
+    }
+
+    // --- Apertura y cierre del intercambio entre vecinos (fase 3) ---
 
     @OPERATION
-    public void registrarOrdenCompra(int idComprador, double cantidadKwh, double precioMaxEur) {
-        double q = ConfigSimulacion.redondearKwh(cantidadKwh);
-        double p = ConfigSimulacion.redondearEur(precioMaxEur);
-        if (q < ConfigSimulacion.MINIMO_INTERCAMBIO_KWH - ConfigSimulacion.EPS_KWH || q <= ConfigSimulacion.EPS_KWH) {
-            return;
+    public void abrirIntercambio() {
+        intercambioAbierto = true;
+    }
+
+    /**
+     * Cierra el intercambio antes de liquidar: no admite mas reservas y espera a que terminen las
+     * entregas ya empezadas (como mucho 2 s). limpioOut=false si alguna se quedo a medias.
+     */
+    @OPERATION
+    public void cerrarIntercambio(OpFeedbackParam<Boolean> limpioOut) {
+        intercambioAbierto = false;
+        rondaAbierta = 0;
+        cierreForzado = false;
+        if (!reservasActivas.isEmpty()) {
+            execInternalOp("vencerCierre", intervaloActual);
+            await("entregasTerminadas");
         }
-        if (p < ConfigSimulacion.PRECIO_RED_VENTA_EUR - ConfigSimulacion.EPS_EUR
-                || p > ConfigSimulacion.PRECIO_RED_COMPRA_EUR + ConfigSimulacion.EPS_EUR) {
-            return;
+        limpioOut.set(reservasActivas.isEmpty());
+    }
+
+    @GUARD
+    boolean entregasTerminadas() {
+        return cierreForzado || reservasActivas.isEmpty();
+    }
+
+    @INTERNAL_OPERATION
+    void vencerCierre(int intervalo) {
+        await_time(2000);
+        if (intervalo == intervaloActual) {
+            cierreForzado = true;
         }
-        ordenesCompra.add(new Orden(idComprador, q, p));
+    }
+
+    // --- Libro pasivo de ordenes para la subasta doble (por rondas) ---
+
+    /**
+     * Abre una ronda con un libro de ordenes vacio. Entran las primeras limite_participantes_ronda
+     * viviendas en llegar; las que se quedaron sin plaza en la ronda anterior tienen preferencia.
+     */
+    @OPERATION
+    public void abrirRondaSubasta(int ronda) {
+        ordenesCompra.clear();
+        ordenesVenta.clear();
+        participantesRonda.clear();
+        plazasGuardadas.clear();
+        for (Integer id : enEspera) {
+            if (plazasGuardadas.size() < ConfigSimulacion.LIMITE_PARTICIPANTES_RONDA) {
+                plazasGuardadas.add(id);
+            }
+        }
+        plazasLibres = ConfigSimulacion.LIMITE_PARTICIPANTES_RONDA - plazasGuardadas.size();
+        rondaAbierta = ronda;
+        updateObsProperty("num_ordenes_compra", 0);
+        updateObsProperty("num_ordenes_venta", 0);
+    }
+
+    /** Cierra el libro: las ordenes que lleguen despues se rechazan con motivo RONDA_CERRADA. */
+    @OPERATION
+    public void cerrarRondaSubasta() {
+        rondaAbierta = 0;
+    }
+
+    /**
+     * Informa de si merece la pena otra ronda: viviendas sin plaza que siguen esperando y si aun
+     * quedan a la vez algun comprador y algun vendedor con al menos el minimo de intercambio.
+     */
+    @OPERATION
+    public void consultarInteresados(OpFeedbackParam<Integer> enEsperaOut, OpFeedbackParam<Boolean> hayOut) {
+        boolean hayComprador = false;
+        boolean hayVendedor = false;
+        for (int id = 1; id <= ConfigSimulacion.NUM_VIVIENDAS; id++) {
+            hayComprador |= alcanzaMinimo(deficitActivo(id));
+            hayVendedor |= alcanzaMinimo(ofertaBateriaKwh.getOrDefault(id, 0.0));
+        }
+        enEsperaOut.set(enEspera.size());
+        hayOut.set(hayComprador && hayVendedor);
+    }
+
+    /** Envia una orden de compra. Devuelve si se acepta y, si no, el motivo. */
+    @OPERATION
+    public void registrarOrdenCompra(int intervalo, int ronda, int idComprador, double cantidadKwh,
+                                     double precioMaxEur, OpFeedbackParam<Boolean> aceptadaOut,
+                                     OpFeedbackParam<String> motivoOut) {
+        String motivo = admitirOrden(ordenesCompra, intervalo, ronda, idComprador, cantidadKwh, precioMaxEur);
+        aceptadaOut.set("OK".equals(motivo));
+        motivoOut.set(motivo);
         updateObsProperty("num_ordenes_compra", ordenesCompra.size());
     }
 
+    /** Envia una orden de venta desde bateria. Devuelve si se acepta y, si no, el motivo. */
     @OPERATION
-    public void registrarOrdenVenta(int idVendedor, double cantidadKwh, double precioMinEur) {
-        double q = ConfigSimulacion.redondearKwh(cantidadKwh);
-        double p = ConfigSimulacion.redondearEur(precioMinEur);
-        if (q < ConfigSimulacion.MINIMO_INTERCAMBIO_KWH - ConfigSimulacion.EPS_KWH || q <= ConfigSimulacion.EPS_KWH) {
-            return;
-        }
-        if (p < ConfigSimulacion.PRECIO_RED_VENTA_EUR - ConfigSimulacion.EPS_EUR
-                || p > ConfigSimulacion.PRECIO_RED_COMPRA_EUR + ConfigSimulacion.EPS_EUR) {
-            return;
-        }
-        ordenesVenta.add(new Orden(idVendedor, q, p));
+    public void registrarOrdenVenta(int intervalo, int ronda, int idVendedor, double cantidadKwh,
+                                    double precioMinEur, OpFeedbackParam<Boolean> aceptadaOut,
+                                    OpFeedbackParam<String> motivoOut) {
+        String motivo = admitirOrden(ordenesVenta, intervalo, ronda, idVendedor, cantidadKwh, precioMinEur);
+        aceptadaOut.set("OK".equals(motivo));
+        motivoOut.set(motivo);
         updateObsProperty("num_ordenes_venta", ordenesVenta.size());
+    }
+
+    private String admitirOrden(List<Orden> libro, int intervalo, int ronda, int idAgente,
+                                double cantidadKwh, double precioEur) {
+        double q = ConfigSimulacion.redondearKwh(cantidadKwh);
+        double p = ConfigSimulacion.redondearEur(precioEur);
+        if (viviendasExcluidas.contains(idAgente)) {
+            return "VIVIENDA_EXCLUIDA";
+        }
+        if (intervalo != intervaloActual || ronda != rondaAbierta) {
+            return "RONDA_CERRADA";
+        }
+        if (!alcanzaMinimo(q)) {
+            return "BAJO_MINIMO_INTERCAMBIO";
+        }
+        if (!precioEnBanda(p)) {
+            return "PRECIO_FUERA_BANDA";
+        }
+        if (participantesRonda.contains(idAgente)) {
+            return "ORDEN_DUPLICADA";
+        }
+        if (!plazasGuardadas.remove(idAgente)) {
+            if (plazasLibres <= 0) {
+                enEspera.add(idAgente);
+                return "RONDA_LLENA";
+            }
+            plazasLibres--;
+        }
+        enEspera.remove(idAgente);
+        participantesRonda.add(idAgente);
+        libro.add(new Orden(idAgente, q, p));
+        return "OK";
     }
 
     @OPERATION
@@ -244,133 +413,151 @@ public class Mercado extends Artifact {
 
     @OPERATION
     public void reservarAcuerdo(
+            int intervalo,
             String idAcuerdo,
             int idVendedor,
             int idComprador,
             double qSolicitadaKwh,
             double precioEur,
             OpFeedbackParam<Double> qResOut,
-            OpFeedbackParam<Double> deDirOut,
-            OpFeedbackParam<Double> deBatOut,
             OpFeedbackParam<Boolean> okOut,
             OpFeedbackParam<String> motivoOut) {
 
         double qSol = ConfigSimulacion.redondearKwh(qSolicitadaKwh);
-        double p = ConfigSimulacion.redondearEur(precioEur);
+        double batV = ofertaBateriaKwh.getOrDefault(idVendedor, 0.0);
+        double qValida = ConfigSimulacion.redondearKwh(
+                Math.min(qSol, Math.min(batV, deficitActivo(idComprador))));
+        String solicitante = getOpUserName();
 
-        if (acuerdosFinalizados.contains(idAcuerdo) || reservasActivas.containsKey(idAcuerdo)) {
-            qResOut.set(0.0); deDirOut.set(0.0); deBatOut.set(0.0);
-            okOut.set(false); motivoOut.set("ACUERDO_DUPLICADO");
-            return;
+        String motivo = "OK";
+        if (!"subastador".equals(solicitante) && !("vivienda_" + idComprador).equals(solicitante)) {
+            motivo = "SOLICITANTE_NO_AUTORIZADO";
+        } else if (!intercambioAbierto || intervalo != intervaloActual) {
+            motivo = "PERIODO_CERRADO";
+        } else if (viviendasExcluidas.contains(idVendedor) || viviendasExcluidas.contains(idComprador)) {
+            motivo = "VIVIENDA_EXCLUIDA";
+        } else if (acuerdosFinalizados.contains(idAcuerdo) || reservasActivas.containsKey(idAcuerdo)) {
+            motivo = "ACUERDO_DUPLICADO";
+        } else if (idVendedor == idComprador || qSol <= ConfigSimulacion.EPS_KWH) {
+            motivo = "ACUERDO_INVALIDO";
+        } else if (!precioEnBanda(ConfigSimulacion.redondearEur(precioEur))) {
+            motivo = "PRECIO_FUERA_BANDA";
+        } else if (qValida <= ConfigSimulacion.EPS_KWH) {
+            motivo = "SIN_SALDO_DISPONIBLE";
+        } else if (!alcanzaMinimo(qValida)) {
+            motivo = "BAJO_MINIMO_INTERCAMBIO";
         }
-        if (idVendedor == idComprador || qSol <= ConfigSimulacion.EPS_KWH) {
-            qResOut.set(0.0); deDirOut.set(0.0); deBatOut.set(0.0);
-            okOut.set(false); motivoOut.set("ACUERDO_INVALIDO");
-            return;
-        }
-        if (p < ConfigSimulacion.PRECIO_RED_VENTA_EUR - ConfigSimulacion.EPS_EUR
-                || p > ConfigSimulacion.PRECIO_RED_COMPRA_EUR + ConfigSimulacion.EPS_EUR) {
-            qResOut.set(0.0); deDirOut.set(0.0); deBatOut.set(0.0);
-            okOut.set(false); motivoOut.set("PRECIO_FUERA_BANDA");
-            return;
-        }
-
-        double saldoV = saldoDirectoKwh.getOrDefault(idVendedor, 0.0);
-        double excV = Math.max(0.0, saldoV);
-        double batV = Math.max(0.0, ofertaBateriaKwh.getOrDefault(idVendedor, 0.0));
-        double dispV = ConfigSimulacion.redondearKwh(excV + batV);
-
-        double saldoC = saldoDirectoKwh.getOrDefault(idComprador, 0.0);
-        double defC = (saldoC < -ConfigSimulacion.EPS_KWH) ? ConfigSimulacion.redondearKwh(-saldoC) : 0.0;
-
-        double qValida = ConfigSimulacion.redondearKwh(Math.min(qSol, Math.min(dispV, defC)));
-        if (qValida <= ConfigSimulacion.EPS_KWH) {
-            qResOut.set(0.0); deDirOut.set(0.0); deBatOut.set(0.0);
-            okOut.set(false); motivoOut.set("SIN_SALDO_DISPONIBLE");
-            return;
-        }
-        if (qValida < ConfigSimulacion.MINIMO_INTERCAMBIO_KWH - ConfigSimulacion.EPS_KWH) {
-            qResOut.set(0.0); deDirOut.set(0.0); deBatOut.set(0.0);
-            okOut.set(false); motivoOut.set("BAJO_MINIMO_INTERCAMBIO");
+        if (!"OK".equals(motivo)) {
+            qResOut.set(0.0);
+            okOut.set(false);
+            motivoOut.set(motivo);
             return;
         }
 
-        // Prioridad: primero excedente solar directo, luego bateria
-        double deDir = ConfigSimulacion.redondearKwh(Math.min(qValida, excV));
-        double deBat = ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(qValida).subtract(BigDecimal.valueOf(deDir)).doubleValue());
-
-        saldoDirectoKwh.put(idVendedor, ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(saldoV).subtract(BigDecimal.valueOf(deDir)).doubleValue()));
-        ofertaBateriaKwh.put(idVendedor, Math.max(0.0, ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(batV).subtract(BigDecimal.valueOf(deBat)).doubleValue())));
-        saldoDirectoKwh.put(idComprador, ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(saldoC).add(BigDecimal.valueOf(qValida)).doubleValue()));
-
-        reservasActivas.put(idAcuerdo, new Reserva(idVendedor, idComprador, qValida, deDir, deBat));
+        sumar(ofertaBateriaKwh, idVendedor, -qValida);
+        sumar(saldoDirectoKwh, idComprador, qValida);
+        reservasActivas.put(idAcuerdo, new Reserva(idVendedor, idComprador, qValida, solicitante));
 
         qResOut.set(qValida);
-        deDirOut.set(deDir);
-        deBatOut.set(deBat);
         okOut.set(true);
         motivoOut.set("OK");
+    }
+
+    /** Consulta del permutador: existe esa reserva, para esas viviendas, esa cantidad y ese agente. */
+    @LINK
+    public void validarReserva(String idAcuerdo, int idVendedor, int idComprador, double qKwh,
+                               String solicitante, OpFeedbackParam<Boolean> okOut) {
+        Reserva r = reservasActivas.get(idAcuerdo);
+        okOut.set(r != null
+                && r.idVendedor == idVendedor
+                && r.idComprador == idComprador
+                && Math.abs(r.qReservadaKwh - qKwh) <= ConfigSimulacion.EPS_KWH
+                && r.solicitante.equals(solicitante));
+    }
+
+    /**
+     * Consulta de la bateria: autoriza una sola vez el descuento de una venta reservada, hasta la
+     * cantidad reservada (puede ser menor si el permutador hizo una entrega parcial por E_max).
+     */
+    @LINK
+    public void autorizarDescuentoBateria(String idAcuerdo, int idVendedor, double qKwh,
+                                          String solicitante, OpFeedbackParam<Boolean> okOut) {
+        Reserva r = reservasActivas.get(idAcuerdo);
+        boolean ok = r != null
+                && !r.descuentoAutorizado
+                && r.idVendedor == idVendedor
+                && qKwh > ConfigSimulacion.EPS_KWH
+                && qKwh <= r.qReservadaKwh + ConfigSimulacion.EPS_KWH
+                && r.solicitante.equals(solicitante);
+        if (ok) {
+            r.descuentoAutorizado = true;
+        }
+        okOut.set(ok);
     }
 
     @OPERATION
     public void confirmarEntrega(String idAcuerdo, double qEntregadaKwh) {
         Reserva r = reservasActivas.remove(idAcuerdo);
-        if (r == null) {
-            return;
-        }
-        acuerdosFinalizados.add(idAcuerdo);
-
-        double qEnt = ConfigSimulacion.redondearKwh(qEntregadaKwh);
-        double noEntregado = ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(r.qReservadaKwh).subtract(BigDecimal.valueOf(qEnt)).doubleValue());
-        if (noEntregado > ConfigSimulacion.EPS_KWH) {
-            double batUsada = Math.max(0.0, ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(qEnt).subtract(BigDecimal.valueOf(r.deDirectoKwh)).doubleValue()));
-            double dirUsado = ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(qEnt).subtract(BigDecimal.valueOf(batUsada)).doubleValue());
-
-            double devDir = Math.max(0.0, ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(r.deDirectoKwh).subtract(BigDecimal.valueOf(dirUsado)).doubleValue()));
-            double devBat = Math.max(0.0, ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(r.deBateriaKwh).subtract(BigDecimal.valueOf(batUsada)).doubleValue()));
-
-            saldoDirectoKwh.put(r.idVendedor, ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(saldoDirectoKwh.getOrDefault(r.idVendedor, 0.0))
-                            .add(BigDecimal.valueOf(devDir)).doubleValue()));
-            ofertaBateriaKwh.put(r.idVendedor, ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(ofertaBateriaKwh.getOrDefault(r.idVendedor, 0.0))
-                            .add(BigDecimal.valueOf(devBat)).doubleValue()));
-            saldoDirectoKwh.put(r.idComprador, ConfigSimulacion.redondearKwh(
-                    BigDecimal.valueOf(saldoDirectoKwh.getOrDefault(r.idComprador, 0.0))
-                            .subtract(BigDecimal.valueOf(noEntregado)).doubleValue()));
+        if (r != null) {
+            acuerdosFinalizados.add(idAcuerdo);
+            devolverNoEntregado(r, r.qReservadaKwh - ConfigSimulacion.redondearKwh(qEntregadaKwh));
         }
     }
 
     @OPERATION
     public void cancelarReserva(String idAcuerdo) {
         Reserva r = reservasActivas.remove(idAcuerdo);
-        if (r == null) {
-            return;
+        if (r != null) {
+            acuerdosFinalizados.add(idAcuerdo);
+            devolverNoEntregado(r, r.qReservadaKwh);
         }
-        acuerdosFinalizados.add(idAcuerdo);
-
-        saldoDirectoKwh.put(r.idVendedor, ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(saldoDirectoKwh.getOrDefault(r.idVendedor, 0.0))
-                        .add(BigDecimal.valueOf(r.deDirectoKwh)).doubleValue()));
-        ofertaBateriaKwh.put(r.idVendedor, ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(ofertaBateriaKwh.getOrDefault(r.idVendedor, 0.0))
-                        .add(BigDecimal.valueOf(r.deBateriaKwh)).doubleValue()));
-        saldoDirectoKwh.put(r.idComprador, ConfigSimulacion.redondearKwh(
-                BigDecimal.valueOf(saldoDirectoKwh.getOrDefault(r.idComprador, 0.0))
-                        .subtract(BigDecimal.valueOf(r.qReservadaKwh)).doubleValue()));
     }
 
+    /** La parte no entregada vuelve a la oferta de bateria del vendedor y al deficit del comprador. */
+    private void devolverNoEntregado(Reserva r, double noEntregadoKwh) {
+        double q = ConfigSimulacion.redondearKwh(noEntregadoKwh);
+        if (q > ConfigSimulacion.EPS_KWH) {
+            if (!viviendasExcluidas.contains(r.idVendedor)) {
+                sumar(ofertaBateriaKwh, r.idVendedor, q);
+            }
+            sumar(saldoDirectoKwh, r.idComprador, -q);
+        }
+    }
+
+    private static void sumar(Map<Integer, Double> mapa, int id, double kwh) {
+        mapa.put(id, ConfigSimulacion.redondearKwh(
+                BigDecimal.valueOf(mapa.getOrDefault(id, 0.0)).add(BigDecimal.valueOf(kwh)).doubleValue()));
+    }
+
+    // --- Liquidacion con la red ---
+
+    /** publicadoOut=false si la vivienda no llego a publicar su balance (se liquidara como atrasada). */
     @OPERATION
-    public void obtenerSaldoResidual(int idAgente, OpFeedbackParam<Double> saldoOut) {
+    public void obtenerSaldoResidual(int idAgente, OpFeedbackParam<Double> saldoOut,
+                                     OpFeedbackParam<Boolean> publicadoOut) {
+        viviendasLiquidadas.add(idAgente);
         saldoOut.set(saldoDirectoKwh.getOrDefault(idAgente, 0.0));
+        publicadoOut.set(balanceInicialKwh.containsKey(idAgente));
+    }
+
+    /** Entrega (y olvida) los saldos que llegaron con su periodo ya liquidado. */
+    @OPERATION
+    public void obtenerSaldosAtrasados(OpFeedbackParam<Object[]> intervalosOut,
+                                       OpFeedbackParam<Object[]> idsOut,
+                                       OpFeedbackParam<Object[]> saldosOut) {
+        int m = saldosAtrasados.size();
+        Object[] ts = new Object[m];
+        Object[] ids = new Object[m];
+        Object[] saldos = new Object[m];
+        for (int i = 0; i < m; i++) {
+            SaldoAtrasado a = saldosAtrasados.get(i);
+            ts[i] = a.intervalo;
+            ids[i] = a.idAgente;
+            saldos[i] = a.saldoKwh;
+        }
+        saldosAtrasados.clear();
+        intervalosOut.set(ts);
+        idsOut.set(ids);
+        saldosOut.set(saldos);
     }
 }

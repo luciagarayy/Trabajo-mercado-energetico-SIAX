@@ -3,6 +3,7 @@ package comunidad;
 import cartago.Artifact;
 import cartago.OPERATION;
 import cartago.OpFeedbackParam;
+import cartago.OperationException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -20,6 +21,10 @@ public class Bateria extends Artifact {
     private final Map<Integer, Double> capacidadKwh = new HashMap<Integer, Double>();
     private final Map<Integer, Double> socKwh = new HashMap<Integer, Double>();
     private final Map<Integer, Boolean> averiada = new HashMap<Integer, Boolean>();
+
+    // Contabilidad para comprobar el balance energetico al final de la simulacion
+    private BigDecimal cargaInicialTotalKwh = BigDecimal.ZERO;
+    private BigDecimal perdidasCargaKwh = BigDecimal.ZERO;
 
     void init() {
         defineObsProperty("num_baterias_registradas", 0);
@@ -41,6 +46,7 @@ public class Bateria extends Artifact {
             }
             capacidadKwh.put(idVivienda, cap);
             socKwh.put(idVivienda, socInicial);
+            cargaInicialTotalKwh = cargaInicialTotalKwh.add(BigDecimal.valueOf(socInicial));
             averiada.put(idVivienda, false);
             socInicialOut.set(socInicial);
         } else {
@@ -101,6 +107,8 @@ public class Bateria extends Artifact {
 
         double nuevoSoc = ConfigSimulacion.redondearKwhBD(socBD.add(guardadoBD)).min(capBD).doubleValue();
         socKwh.put(idVivienda, nuevoSoc);
+        // Lo que entra y no queda almacenado es perdida por el rendimiento de carga
+        perdidasCargaKwh = perdidasCargaKwh.add(qcBD).subtract(BigDecimal.valueOf(nuevoSoc).subtract(socBD));
 
         energiaCargadaOut.set(qcBD.doubleValue());
         nuevoSocOut.set(nuevoSoc);
@@ -144,6 +152,9 @@ public class Bateria extends Artifact {
     /**
      * Calcula cuanta energia almacenada puede ofrecer el titular al mercado:
      * solo lo que supere la reserva configurada (nunca por debajo del 20%).
+     *
+     * MEJORA FUTURA: estimar la reserva según el consumo medio reciente (consumo medio por periodo ×
+     * periodos que quedan hasta las 7:00) en lugar del 50% fijo.
      */
     @OPERATION
     public void consultarExcedenteOfertable(int idVivienda, OpFeedbackParam<Double> ofertableOut) {
@@ -159,7 +170,7 @@ public class Bateria extends Artifact {
 
         BigDecimal capBD = BigDecimal.valueOf(capacidadKwh.get(idVivienda));
         BigDecimal socBD = BigDecimal.valueOf(socKwh.get(idVivienda));
-        int reservaPct = Math.max(20, ConfigSimulacion.RESERVA_BATERIA_PCT);
+        int reservaPct = Math.max(ConfigSimulacion.RESERVA_MINIMA_PCT, ConfigSimulacion.RESERVA_BATERIA_PCT);
         BigDecimal reservaBD = capBD.multiply(BigDecimal.valueOf(reservaPct))
                 .divide(BigDecimal.valueOf(100), ConfigSimulacion.ESCALA_KWH, RoundingMode.UP);
 
@@ -172,16 +183,28 @@ public class Bateria extends Artifact {
 
     /**
      * Debito de energia vendida desde bateria (q_v) durante una entrega fisica autorizada.
+     * Solo se ejecuta si el Mercado confirma que el llamante tiene reservado ese acuerdo
+     * para esa vivienda y esa cantidad (q_v puede ser menor por una entrega parcial de E_max).
      */
     @OPERATION
-    public void descontarVenta(int idVivienda, double qvKwh,
+    public void descontarVenta(String idAcuerdo, int idVivienda, double qvKwh,
                                OpFeedbackParam<Boolean> exitoOut,
                                OpFeedbackParam<String> motivoOut,
                                OpFeedbackParam<Double> nuevoSocOut) {
+        OpFeedbackParam<Boolean> autorizado = new OpFeedbackParam<Boolean>();
+        try {
+            execLinkedOp(lookupArtifact("mercado"), "autorizarDescuentoBateria",
+                    idAcuerdo, idVivienda, qvKwh, getOpUserName(), autorizado);
+        } catch (OperationException e) {
+            log("[BATERIA] No se pudo consultar la reserva " + idAcuerdo + ": " + e.getMessage());
+        }
+
         double socActual = socKwh.getOrDefault(idVivienda, 0.0);
-        if (qvKwh <= ConfigSimulacion.EPS_KWH) {
-            exitoOut.set(true);
-            motivoOut.set("OK");
+        if (!Boolean.TRUE.equals(autorizado.get())) {
+            log("[SEGURIDAD] Descuento denegado en bateria_" + idVivienda + " a " + getOpUserName()
+                    + " (acuerdo " + idAcuerdo + " sin reserva valida)");
+            exitoOut.set(false);
+            motivoOut.set("SIN_RESERVA_VALIDA");
             nuevoSocOut.set(socActual);
             return;
         }
@@ -231,6 +254,20 @@ public class Bateria extends Artifact {
             averiada.put(idVivienda, false);
         }
         socActualOut.set(socKwh.getOrDefault(idVivienda, 0.0));
+    }
+
+    /** Totales de todas las baterias (kWh) para comprobar que las cuentas cuadran. */
+    @OPERATION
+    public void obtenerTotalesBaterias(OpFeedbackParam<Double> cargaInicialOut,
+                                       OpFeedbackParam<Double> cargaFinalOut,
+                                       OpFeedbackParam<Double> perdidasCargaOut) {
+        BigDecimal cargaFinal = BigDecimal.ZERO;
+        for (Double soc : socKwh.values()) {
+            cargaFinal = cargaFinal.add(BigDecimal.valueOf(soc));
+        }
+        cargaInicialOut.set(ConfigSimulacion.redondearKwhBD(cargaInicialTotalKwh).doubleValue());
+        cargaFinalOut.set(ConfigSimulacion.redondearKwhBD(cargaFinal).doubleValue());
+        perdidasCargaOut.set(ConfigSimulacion.redondearKwhBD(perdidasCargaKwh).doubleValue());
     }
 
     private boolean esTitular(int idVivienda) {

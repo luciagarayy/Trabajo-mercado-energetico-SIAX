@@ -6,10 +6,15 @@ import cartago.OpFeedbackParam;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Artefacto Reloj: sincroniza el periodo actual, las fases (G1-G4),
  * las barreras de arranque/fase y entrega la configuracion a los agentes.
+ *
+ * Barreras: el gestor no pregunta en bucle, reacciona a los cambios de las propiedades observables
+ * listos_count y confirmaciones_fase. Una confirmacion solo cuenta si es del periodo y la fase (o
+ * ronda de subasta) en curso, para que una vivienda retrasada no complete la barrera siguiente.
  */
 public class Reloj extends Artifact {
 
@@ -17,6 +22,9 @@ public class Reloj extends Artifact {
     private String faseActual = "ESPERA";
     private final Set<Integer> agentesListos = new HashSet<Integer>();
     private final Set<Integer> confirmacionesFase = new HashSet<Integer>();
+    private final Set<Integer> viviendasEsperadas = new TreeSet<Integer>();
+    private final Set<Integer> viviendasExcluidas = new HashSet<Integer>();
+    private String claveBarrera = "";
     private long inicioIntervaloNanos = 0L;
 
     // Control de la prueba de averia de bateria antes de entrega (Seccion 4.5)
@@ -30,6 +38,7 @@ public class Reloj extends Artifact {
         defineObsProperty("fase", faseActual);
         defineObsProperty("listos_count", 0);
         defineObsProperty("confirmaciones_fase", 0);
+        defineObsProperty("ronda_subasta", -1, 0);
     }
 
     @OPERATION
@@ -39,40 +48,92 @@ public class Reloj extends Artifact {
         }
     }
 
+    /** Viviendas que no se han inicializado todavia. */
     @OPERATION
-    public void obtenerListos(OpFeedbackParam<Integer> totalOut) {
-        totalOut.set(agentesListos.size());
+    public void obtenerNoListos(OpFeedbackParam<Object[]> idsOut) {
+        Set<Integer> faltan = todasLasViviendas();
+        faltan.removeAll(agentesListos);
+        idsOut.set(faltan.toArray());
     }
 
     @OPERATION
     public void iniciarIntervalo(int nuevoIntervalo) {
         intervaloActual = nuevoIntervalo;
-        confirmacionesFase.clear();
+        viviendasExcluidas.clear();
         inicioIntervaloNanos = System.nanoTime();
+        abrirBarrera("", todasLasViviendas());
 
         updateObsProperty("intervalo", intervaloActual);
-        updateObsProperty("confirmaciones_fase", 0);
     }
 
+    /** Cambia de fase y espera la confirmacion de todas las viviendas no excluidas del periodo. */
     @OPERATION
-    public void establecerFase(String nuevaFase) {
+    public void establecerFase(String nuevaFase, OpFeedbackParam<Integer> esperadasOut) {
+        cambiarFase(nuevaFase, todasLasViviendas(), esperadasOut);
+    }
+
+    /** Cambia de fase y espera solo a las viviendas indicadas (compradores en CNP y BILATERAL). */
+    @OPERATION
+    public void establecerFaseEsperandoA(String nuevaFase, Object[] ids, OpFeedbackParam<Integer> esperadasOut) {
+        Set<Integer> esperadas = new TreeSet<Integer>();
+        for (Object id : ids) {
+            esperadas.add(((Number) id).intValue());
+        }
+        cambiarFase(nuevaFase, esperadas, esperadasOut);
+    }
+
+    /** Avisa a las viviendas de que se abre una ronda de subasta y espera su confirmacion. */
+    @OPERATION
+    public void iniciarRondaSubasta(int ronda, OpFeedbackParam<Integer> esperadasOut) {
+        abrirBarrera("RONDA_" + ronda, todasLasViviendas());
+        esperadasOut.set(viviendasEsperadas.size());
+        updateObsProperty("ronda_subasta", intervaloActual, ronda);
+    }
+
+    private void cambiarFase(String nuevaFase, Set<Integer> esperadas, OpFeedbackParam<Integer> esperadasOut) {
         faseActual = nuevaFase;
-        confirmacionesFase.clear();
-
+        abrirBarrera(nuevaFase, esperadas);
+        esperadasOut.set(viviendasEsperadas.size());
         updateObsProperty("fase", faseActual);
+    }
+
+    private void abrirBarrera(String clave, Set<Integer> esperadas) {
+        claveBarrera = clave;
+        confirmacionesFase.clear();
+        viviendasEsperadas.clear();
+        viviendasEsperadas.addAll(esperadas);
+        viviendasEsperadas.removeAll(viviendasExcluidas);
         updateObsProperty("confirmaciones_fase", 0);
     }
 
+    private static Set<Integer> todasLasViviendas() {
+        Set<Integer> ids = new TreeSet<Integer>();
+        for (int i = 1; i <= ConfigSimulacion.NUM_VIVIENDAS; i++) {
+            ids.add(i);
+        }
+        return ids;
+    }
+
     @OPERATION
-    public void confirmarFinFase(int idAgente) {
-        if (confirmacionesFase.add(idAgente)) {
+    public void confirmarFinFase(int idAgente, int intervalo, String clave) {
+        if (intervalo == intervaloActual && clave.equals(claveBarrera)
+                && viviendasEsperadas.contains(idAgente) && confirmacionesFase.add(idAgente)) {
             updateObsProperty("confirmaciones_fase", confirmacionesFase.size());
         }
     }
 
+    /** Viviendas esperadas en la barrera actual que aun no han confirmado. */
     @OPERATION
-    public void obtenerConfirmaciones(OpFeedbackParam<Integer> totalOut) {
-        totalOut.set(confirmacionesFase.size());
+    public void obtenerPendientes(OpFeedbackParam<Object[]> idsOut) {
+        Set<Integer> faltan = new TreeSet<Integer>(viviendasEsperadas);
+        faltan.removeAll(confirmacionesFase);
+        idsOut.set(faltan.toArray());
+    }
+
+    /** La vivienda no confirmo a tiempo: no se la vuelve a esperar en este periodo. */
+    @OPERATION
+    public void excluirVivienda(int idAgente) {
+        viviendasExcluidas.add(idAgente);
     }
 
     @OPERATION
@@ -114,6 +175,13 @@ public class Reloj extends Artifact {
         bilMaxParejasOut.set(ConfigSimulacion.BILATERAL_MAX_PAREJAS);
         bilPasoEurOut.set(ConfigSimulacion.BILATERAL_PASO_EUR);
         bilTimeoutOut.set(ConfigSimulacion.BILATERAL_TIMEOUT_MS);
+    }
+
+    @OPERATION
+    public void obtenerConfigSubasta(OpFeedbackParam<Integer> maxRondasOut,
+                                     OpFeedbackParam<Integer> limiteParticipantesOut) {
+        maxRondasOut.set(ConfigSimulacion.SUBASTA_MAX_RONDAS);
+        limiteParticipantesOut.set(ConfigSimulacion.LIMITE_PARTICIPANTES_RONDA);
     }
 
     @OPERATION

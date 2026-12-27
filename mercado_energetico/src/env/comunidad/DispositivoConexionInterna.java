@@ -3,6 +3,7 @@ package comunidad;
 import cartago.Artifact;
 import cartago.OPERATION;
 import cartago.OpFeedbackParam;
+import cartago.OperationException;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
@@ -60,6 +61,8 @@ public class DispositivoConexionInterna extends Artifact {
      * Valida y ejecuta la transferencia fisica.
      * Si el permutador llega casi al limite E_max, permite entrega parcial del hueco restante
      * (siempre que respete minimo_intercambio_kwh).
+     * Solo se ejecuta si el Mercado confirma que el llamante tiene reservado ese acuerdo
+     * para esas viviendas y esa cantidad.
      */
     @OPERATION
     public void ejecutarTransferencia(
@@ -73,6 +76,23 @@ public class DispositivoConexionInterna extends Artifact {
             OpFeedbackParam<Double> flujoTotalOut) {
 
         double qSol = ConfigSimulacion.redondearKwh(qSolicitadaKwh);
+
+        OpFeedbackParam<Boolean> autorizada = new OpFeedbackParam<Boolean>();
+        try {
+            execLinkedOp(lookupArtifact("mercado"), "validarReserva",
+                    idAcuerdo, idVendedor, idComprador, qSol, getOpUserName(), autorizada);
+        } catch (OperationException e) {
+            log("[PERMUTADOR] No se pudo consultar la reserva " + idAcuerdo + ": " + e.getMessage());
+        }
+        if (!Boolean.TRUE.equals(autorizada.get())) {
+            log("[SEGURIDAD] Transferencia denegada a " + getOpUserName()
+                    + " (acuerdo " + idAcuerdo + " sin reserva valida)");
+            qEntregadaOut.set(0.0);
+            okOut.set(false);
+            motivoOut.set("SIN_RESERVA_VALIDA");
+            flujoTotalOut.set(flujoActualKwh);
+            return;
+        }
 
         if (averiado) {
             qEntregadaOut.set(0.0);

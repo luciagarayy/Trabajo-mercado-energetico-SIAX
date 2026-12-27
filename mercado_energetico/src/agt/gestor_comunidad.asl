@@ -3,6 +3,8 @@
 // Rol Moise: gestor
 // Coordina arranque, fases G1-G4, averias programadas, liquidacion y cierre,
 // con barreras de arranque, fase y casacion escaladas con N.
+// Las barreras son reactivas: el gestor no pregunta en bucle, sino que pasa de fase al
+// recibir el evento de la propiedad observable del Reloj o al saltar el tiempo limite.
 // ============================================================================
 
 { include("inc/comun.asl") }
@@ -38,6 +40,7 @@
         +art_metricas(ArtMetricas);
 
         obtenerConfigGeneral(TotalT, Mec, N, _MinKwh, _ResBat, _VPP)[artifact_id(ArtReloj)];
+        obtenerConfigSubasta(MaxRondas, _Limite)[artifact_id(ArtReloj)];
         obtenerConfigAverias(AvSol, TIniSol, TFinSol, AvPerm, TIniPerm, TFinPerm)[artifact_id(ArtReloj)];
 
         +total_intervalos(TotalT);
@@ -47,34 +50,106 @@
         +solar_averiada(false);
         +perm_averiado(false);
 
-        .print("[GESTOR] Esperando a que se inicialicen las ", N, " viviendas...");
-        !esperar_arranque(N, 0);
-        .print("[GESTOR] Todas listas. Iniciando simulacion (", Mec, ", ", TotalT, " periodos).");
-        !ejecutar_simulacion(0).
+        +subasta_max_rondas(MaxRondas);
+        +num_barrera(0);
+        +acuerdos_ronda(0);
 
-// Barrera de arranque escalada con N
-+!esperar_arranque(N, Int)
-    :   art_reloj(ArtReloj)
-    <-  obtenerListos(L)[artifact_id(ArtReloj)];
-        MaxInt = 400 + (4 * N);
-        if (L < N) {
-            if (Int >= MaxInt) {
-                .print("[GESTOR][AVISO] Arranque con viviendas incompletas (", L, "/", N, ").");
-            } else {
-                .wait(25);
-                !esperar_arranque(N, Int + 1);
-            };
-        }.
+        .print("[GESTOR] Esperando a que se inicialicen las ", N, " viviendas...");
+        !abrir_barrera(0, "ARRANQUE", N, 10000 + (100 * N), arrancar).
+
++!continuar(arrancar, _T)
+    :   mecanismo_activo(Mec) & total_intervalos(TotalT)
+    <-  .print("[GESTOR] Iniciando simulacion (", Mec, ", ", TotalT, " periodos).");
+        !!ejecutar_simulacion(0).
 
 // ----------------------------------------------------------------------------
-// BUCLE DE PERIODOS (t = 0 .. TotalT - 1)
+// BARRERAS REACTIVAS
+//   barrera(K, T, Fase, Objetivo, Siguiente): barrera K abierta en el periodo T.
+//   Se supera cuando han confirmado todas las viviendas esperadas o cuando vence su limite;
+//   entonces se lanza !continuar(Siguiente, T). Solo puede superarse una vez.
+// ----------------------------------------------------------------------------
++!abrir_barrera(T, Fase, Objetivo, LimiteMs, Siguiente)
+    <-  ?num_barrera(K0);
+        K = K0 + 1;
+        -+num_barrera(K);
+        +barrera(K, T, Fase, Objetivo, Siguiente);
+        .concat("now +", LimiteMs, Cuando);
+        .at(Cuando, {+!vence_barrera(K)});
+        !revisar_barrera(K).
+
+// Barrera de fase (o de ronda de subasta) con limite escalado con N
++!abrir_barrera_fase(T, Fase, Objetivo, Siguiente)
+    :   num_viviendas(N)
+    <-  !abrir_barrera(T, Fase, Objetivo, 3000 + (30 * N), Siguiente).
+
+// Eventos del Reloj: ha llegado una confirmacion mas
++confirmaciones_fase(C)
+    :   barrera(K, _, Fase, Objetivo, _) & Fase \== "ARRANQUE" & Fase \== "CASACION" & C >= Objetivo
+    <-  !revisar_barrera(K).
+
++listos_count(L)
+    :   barrera(K, _, "ARRANQUE", Objetivo, _) & L >= Objetivo
+    <-  !revisar_barrera(K).
+
+// Se comprueba en el Reloj quien falta: descarta eventos que fueran de la fase anterior
++!revisar_barrera(K)
+    :   barrera(K, _, Fase, _, _) & Fase \== "CASACION"
+    <-  !obtener_pendientes(Fase, Pendientes);
+        if (.empty(Pendientes)) {
+            !superar_barrera(K);
+        }.
++!revisar_barrera(_K) <- true.
+
++!obtener_pendientes("ARRANQUE", Ids) : art_reloj(ArtReloj) <- obtenerNoListos(Ids)[artifact_id(ArtReloj)].
++!obtener_pendientes(_Fase, Ids)      : art_reloj(ArtReloj) <- obtenerPendientes(Ids)[artifact_id(ArtReloj)].
+
+@superar_barrera[atomic]
++!superar_barrera(K)
+    :   barrera(K, T, Fase, Objetivo, Siguiente)
+    <-  -barrera(K, T, Fase, Objetivo, Siguiente);
+        !!continuar(Siguiente, T).
++!superar_barrera(_K) <- true.
+
+// Tiempo limite agotado (si la barrera ya se supero, no hace nada)
++!vence_barrera(K)
+    :   barrera(K, T, "CASACION", _, _) & art_metricas(ArtMetricas)
+    <-  .concat("t=", T + 1, " el subastador no termina la casacion a tiempo", Msg);
+        registrarAvisoBarrera(Msg)[artifact_id(ArtMetricas)];
+        -+acuerdos_ronda(-1);
+        !superar_barrera(K).
++!vence_barrera(K)
+    :   barrera(K, T, Fase, _, _)
+    <-  !obtener_pendientes(Fase, Pendientes);
+        !avisar_retrasadas(T, Fase, Pendientes);
+        !superar_barrera(K).
++!vence_barrera(_K) <- true.
+
++!avisar_retrasadas(_T, _Fase, []).
++!avisar_retrasadas(T, "ARRANQUE", [Id | Resto])
+    :   art_metricas(ArtMetricas)
+    <-  .concat("arranque: vivienda_", Id, " no se ha inicializado a tiempo", Msg);
+        registrarAvisoBarrera(Msg)[artifact_id(ArtMetricas)];
+        !avisar_retrasadas(T, "ARRANQUE", Resto).
++!avisar_retrasadas(T, Fase, [Id | Resto])
+    :   art_reloj(ArtReloj) & art_mercado(ArtMercado) & art_metricas(ArtMetricas)
+    <-  excluirVivienda(Id)[artifact_id(ArtReloj)];
+        excluirVivienda(Id)[artifact_id(ArtMercado)];
+        .concat("t=", T + 1, " ", Fase, ": vivienda_", Id,
+                " no confirma a tiempo; queda fuera del periodo y se liquida con la red", Msg);
+        registrarAvisoBarrera(Msg)[artifact_id(ArtMetricas)];
+        !avisar_retrasadas(T, Fase, Resto).
+
+// ----------------------------------------------------------------------------
+// PERIODOS (t = 0 .. TotalT - 1)
 // ----------------------------------------------------------------------------
 +!ejecutar_simulacion(T)
     :   total_intervalos(TotalT) & T >= TotalT &
-        art_reloj(ArtReloj) & art_red(ArtRed) & art_metricas(ArtMetricas)
-    <-  establecerFase("FIN_SIMULACION")[artifact_id(ArtReloj)];
+        art_reloj(ArtReloj) & art_red(ArtRed) & art_bat(ArtBat) & art_metricas(ArtMetricas)
+    <-  establecerFase("FIN_SIMULACION", _)[artifact_id(ArtReloj)];
+        !liquidar_atrasados;
         obtenerTotalesRed(CompRedKwh, VertRedKwh)[artifact_id(ArtRed)];
-        finalizarYExportar(CompRedKwh, VertRedKwh)[artifact_id(ArtMetricas)];
+        obtenerTotalesBaterias(CargaIni, CargaFin, Perdidas)[artifact_id(ArtBat)];
+        finalizarYExportar(CompRedKwh, VertRedKwh, CargaIni, CargaFin, Perdidas)[artifact_id(ArtMetricas)];
         .print("[GESTOR] Simulacion terminada.");
         esperarCierreWeb[artifact_id(ArtMetricas)];
         .stopMAS.
@@ -83,9 +158,8 @@
     :   total_intervalos(TotalT) & T < TotalT &
         art_reloj(ArtReloj) & art_perfiles(ArtPerfiles) &
         art_solar(ArtSolar) & art_mercado(ArtMercado) &
-        art_perm(ArtPerm) & art_metricas(ArtMetricas) &
-        mecanismo_activo(Mec) & num_viviendas(N)
-    <-  reiniciarIntervalo[artifact_id(ArtMercado)];
+        art_perm(ArtPerm) & art_metricas(ArtMetricas)
+    <-  reiniciarIntervalo(T)[artifact_id(ArtMercado)];
         reiniciarIntervalo[artifact_id(ArtPerm)];
         iniciarIntervalo(T)[artifact_id(ArtReloj)];
 
@@ -94,6 +168,7 @@
 
         // Obtener clima e inicializar cabecera de vista/log
         obtenerClima(T, Clima, FactorSolar)[artifact_id(ArtPerfiles)];
+        -+clima_actual(Clima);
         ?solar_averiada(SolAv);
         ?perm_averiado(PermAv);
         iniciarNuevoIntervaloVista(T, Clima, SolAv, PermAv)[artifact_id(ArtMetricas)];
@@ -101,99 +176,150 @@
         // FASE 1 (G1): Generacion solar y gestion previa de baterias
         generarEnIntervalo(Clima, FactorSolar)[artifact_id(ArtSolar)];
         actualizarFase(T, "FASE_1_BATERIAS")[artifact_id(ArtMetricas)];
-        establecerFase("FASE_1_BATERIAS")[artifact_id(ArtReloj)];
-        !esperar_confirmaciones(N, 0);
+        establecerFase("FASE_1_BATERIAS", Esperadas)[artifact_id(ArtReloj)];
+        !abrir_barrera_fase(T, "FASE_1_BATERIAS", Esperadas, fase2).
 
-        // FASE 2 (G2): Balances individuales y balance comunitario B_com(t)
-        actualizarFase(T, "FASE_2_BALANCES")[artifact_id(ArtMetricas)];
-        establecerFase("FASE_2_BALANCES")[artifact_id(ArtReloj)];
-        !esperar_confirmaciones(N, 0);
-        calcularBalanceComunitario(BCom)[artifact_id(ArtMercado)];
+// FASE 2 (G2): Oferta de bateria y balance comunitario B_com(t)
++!continuar(fase2, T)
+    :   art_reloj(ArtReloj) & art_metricas(ArtMetricas)
+    <-  actualizarFase(T, "FASE_2_BALANCES")[artifact_id(ArtMetricas)];
+        establecerFase("FASE_2_BALANCES", Esperadas)[artifact_id(ArtReloj)];
+        !abrir_barrera_fase(T, "FASE_2_BALANCES", Esperadas, fase3).
+
+// FASE 3 (G3): Intercambio interno segun mecanismo activo
++!continuar(fase3, T)
+    :   art_mercado(ArtMercado) & art_metricas(ArtMetricas) & mecanismo_activo(Mec)
+    <-  calcularBalanceComunitario(BCom)[artifact_id(ArtMercado)];
+        -+balance_comunitario(BCom);
         calcularMaximoCasable(MaxCas)[artifact_id(ArtMercado)];
         registrarCasableMaximo(MaxCas, BCom)[artifact_id(ArtMetricas)];
 
-        // FASE 3 (G3): Intercambio interno segun mecanismo activo
         actualizarFase(T, "FASE_3_INTERCAMBIO")[artifact_id(ArtMetricas)];
-        !ejecutar_fase3(T, Mec, N);
+        abrirIntercambio[artifact_id(ArtMercado)];
+        !ejecutar_fase3(T, Mec).
 
-        // FASE 4 (G4): Liquidacion residual con la red externa
+// FASE 4 (G4): Liquidacion residual con la red externa
++!continuar(fase4, T)
+    :   art_reloj(ArtReloj) & art_mercado(ArtMercado) & art_metricas(ArtMetricas) &
+        num_viviendas(N) & total_intervalos(TotalT)
+    <-  cerrarIntercambio(Limpio)[artifact_id(ArtMercado)];
+        if (not Limpio) {
+            .concat("t=", T + 1, " queda alguna entrega entre vecinos sin terminar al liquidar", MsgC);
+            registrarAvisoBarrera(MsgC)[artifact_id(ArtMetricas)];
+        };
         actualizarFase(T, "FASE_4_LIQUIDACION")[artifact_id(ArtMetricas)];
-        establecerFase("FASE_4_LIQUIDACION")[artifact_id(ArtReloj)];
-        !liquidar_todas(1, N);
+        establecerFase("FASE_4_LIQUIDACION", _)[artifact_id(ArtReloj)];
+        !liquidar_atrasados;
+        !liquidar_todas(T, 1, N);
 
         obtenerDuracionMs(DurMs)[artifact_id(ArtReloj)];
         cerrarIntervalo(T, DurMs)[artifact_id(ArtMetricas)];
 
         if ((T + 1) mod 12 == 0 | T == 0) {
+            ?clima_actual(Clima);
+            ?balance_comunitario(BCom);
             .print("[GESTOR] t=", T + 1, "/", TotalT, " | Clima=", Clima,
                    " | B_com=", BCom, " kWh | tiempo=", DurMs, " ms");
         };
 
         esperarPausaWeb[artifact_id(ArtMetricas)];
-        !ejecutar_simulacion(T + 1).
+        !!ejecutar_simulacion(T + 1).
 
 // ----------------------------------------------------------------------------
 // COORDINACION DE FASE 3
 // ----------------------------------------------------------------------------
-+!ejecutar_fase3(_T, "SIN_MERCADO", _N)
++!ejecutar_fase3(T, "SIN_MERCADO")
     :   art_reloj(ArtReloj)
-    <-  establecerFase("FASE_3_INTERCAMBIO")[artifact_id(ArtReloj)].
+    <-  establecerFase("FASE_3_INTERCAMBIO", _)[artifact_id(ArtReloj)];
+        !continuar(fase4, T).
 
-+!ejecutar_fase3(T, Mec, N)
-    :   (Mec == "SUBASTA_UNIFORME" | Mec == "SUBASTA_DISCRIMINATORIA") &
-        art_reloj(ArtReloj)
-    <-  establecerFase("FASE_3_INTERCAMBIO")[artifact_id(ArtReloj)];
-        !esperar_confirmaciones(N, 0);
-        -casacion_terminada(T);
-        !enviar_acl(subastador, achieve, ejecutar_casacion(T, Mec));
-        !esperar_casacion(T, 0).
-
-+!ejecutar_fase3(_T, Mec, _N)
++!ejecutar_fase3(T, Mec)
     :   (Mec == "CNP" | Mec == "BILATERAL") &
         art_reloj(ArtReloj) & art_mercado(ArtMercado)
-    <-  obtenerNumCompradoresActivos(NumComp)[artifact_id(ArtMercado)];
-        if (NumComp > 0) {
-            establecerFase("FASE_3_INTERCAMBIO")[artifact_id(ArtReloj)];
-            !esperar_confirmaciones(NumComp, 0);
-        }.
-
-// Espera al subastador escalada con N
-+!esperar_casacion(T, _Int) : casacion_terminada(T) <- true.
-+!esperar_casacion(T, Int)
-    :   num_viviendas(N)
-    <-  MaxInt = 300 + (2 * N);
-        if (Int >= MaxInt) {
-            .print("[GESTOR][AVISO] Timeout esperando al subastador en t=", T + 1);
+    <-  obtenerCompradoresActivos(Compradores)[artifact_id(ArtMercado)];
+        if (.empty(Compradores)) {
+            !continuar(fase4, T);
         } else {
-            .wait(20);
-            !esperar_casacion(T, Int + 1);
+            establecerFaseEsperandoA("FASE_3_INTERCAMBIO", Compradores, Esperadas)[artifact_id(ArtReloj)];
+            !abrir_barrera_fase(T, "FASE_3_INTERCAMBIO", Esperadas, fase4);
         }.
 
-// Barrera de confirmaciones escalada con N
-+!esperar_confirmaciones(Objetivo, _Int) : Objetivo <= 0 <- true.
+// Subasta uniforme y discriminatoria: varias rondas de ordenes + casacion por periodo
++!ejecutar_fase3(T, _Mec)
+    :   art_reloj(ArtReloj)
+    <-  establecerFase("FASE_3_INTERCAMBIO", _)[artifact_id(ArtReloj)];
+        !abrir_ronda(T, 1).
 
-+!esperar_confirmaciones(Objetivo, Int)
-    :   art_reloj(ArtReloj) & num_viviendas(N)
-    <-  obtenerConfirmaciones(C)[artifact_id(ArtReloj)];
-        MaxInt = 200 + (2 * N);
-        if (C < Objetivo) {
-            if (Int >= MaxInt) {
-                .print("[GESTOR][AVISO] Timeout en barrera (", C, "/", Objetivo, ").");
-            } else {
-                .wait(15);
-                !esperar_confirmaciones(Objetivo, Int + 1);
-            };
++!abrir_ronda(T, R)
+    :   art_reloj(ArtReloj) & art_mercado(ArtMercado)
+    <-  abrirRondaSubasta(R)[artifact_id(ArtMercado)];
+        iniciarRondaSubasta(R, Esperadas)[artifact_id(ArtReloj)];
+        .concat("RONDA_", R, Clave);
+        !abrir_barrera_fase(T, Clave, Esperadas, casar(R)).
+
+// Todas las viviendas han enviado su orden (o han pasado): casa el subastador
++!continuar(casar(R), T)
+    :   art_mercado(ArtMercado) & mecanismo_activo(Mec) & num_viviendas(N)
+    <-  cerrarRondaSubasta[artifact_id(ArtMercado)];
+        !abrir_barrera(T, "CASACION", 1, 6000 + (40 * N), tras_ronda(R));
+        !enviar_acl(subastador, achieve, ejecutar_casacion(T, R, Mec)).
+
++casacion_terminada(T, R, NumOk)[source(subastador)]
+    :   barrera(K, T, "CASACION", _, tras_ronda(R))
+    <-  -casacion_terminada(T, R, NumOk)[source(subastador)];
+        -+acuerdos_ronda(NumOk);
+        !superar_barrera(K).
++casacion_terminada(T, R, NumOk)[source(S)]
+    <-  -casacion_terminada(T, R, NumOk)[source(S)].
+
+// Otra ronda si quedan compradores y vendedores y, ademas, en esta se ha casado algo
+// o hay viviendas que se quedaron sin plaza y aun no han podido participar
++!continuar(tras_ronda(R), T)
+    :   art_mercado(ArtMercado) & subasta_max_rondas(MaxR) & acuerdos_ronda(NumOk)
+    <-  consultarInteresados(EnEspera, Hay)[artifact_id(ArtMercado)];
+        if (R < MaxR & Hay & (NumOk > 0 | (NumOk == 0 & EnEspera > 0))) {
+            !abrir_ronda(T, R + 1);
+        } else {
+            !continuar(fase4, T);
         }.
 
-// Liquidacion residual con la red externa
-+!liquidar_todas(Id, N) : Id > N <- true.
+// ----------------------------------------------------------------------------
+// LIQUIDACION RESIDUAL CON LA RED EXTERNA
+// ----------------------------------------------------------------------------
++!liquidar_todas(_T, Id, N) : Id > N <- true.
 
-+!liquidar_todas(Id, N)
-    :   art_mercado(ArtMercado) & art_red(ArtRed) & art_metricas(ArtMetricas)
-    <-  obtenerSaldoResidual(Id, SaldoKwh)[artifact_id(ArtMercado)];
-        liquidarResidual(Id, SaldoKwh, ImporteEur)[artifact_id(ArtRed)];
-        registrarLiquidacionRed(Id, SaldoKwh, ImporteEur)[artifact_id(ArtMetricas)];
-        !liquidar_todas(Id + 1, N).
++!liquidar_todas(T, Id, N)
+    :   art_mercado(ArtMercado) & art_metricas(ArtMetricas)
+    <-  obtenerSaldoResidual(Id, SaldoKwh, Publicado)[artifact_id(ArtMercado)];
+        if (Publicado) {
+            !liquidar_vivienda(T, Id, SaldoKwh);
+        } else {
+            .concat("[FASE 4] t=", T + 1, " vivienda_", Id,
+                    " aun no ha publicado su balance; se liquidara con la red cuando llegue", Msg);
+            registrarEventoLog(Msg)[artifact_id(ArtMetricas)];
+        };
+        !liquidar_todas(T, Id + 1, N).
+
++!liquidar_vivienda(T, Id, SaldoKwh)
+    :   art_red(ArtRed) & art_metricas(ArtMetricas)
+    <-  liquidarResidual(T, Id, SaldoKwh, ImporteEur, Ok)[artifact_id(ArtRed)];
+        if (Ok) {
+            registrarLiquidacionRed(Id, SaldoKwh, ImporteEur)[artifact_id(ArtMetricas)];
+        }.
+
+// Balances que llegaron con su periodo ya liquidado (viviendas excluidas en la fase 1)
++!liquidar_atrasados
+    :   art_mercado(ArtMercado)
+    <-  obtenerSaldosAtrasados(Ts, Ids, Saldos)[artifact_id(ArtMercado)];
+        !liquidar_lista_atrasados(Ts, Ids, Saldos).
+
++!liquidar_lista_atrasados([], [], []).
++!liquidar_lista_atrasados([T | Ts], [Id | Ids], [S | Ss])
+    :   art_metricas(ArtMetricas)
+    <-  .concat("[LIQUIDACION ATRASADA] vivienda_", Id, " periodo t=", T + 1, " saldo=", S, " kWh", Msg);
+        registrarEventoLog(Msg)[artifact_id(ArtMetricas)];
+        !liquidar_vivienda(T, Id, S);
+        !liquidar_lista_atrasados(Ts, Ids, Ss).
 
 // Averias programadas y reparacion de la bateria de la prueba de control
 +!gestionar_averias_y_reparaciones(T)

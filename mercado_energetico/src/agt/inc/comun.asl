@@ -38,7 +38,7 @@
             MotivoFinal = "PRECIO_FUERA_BANDA";
         } else {
             // 2. Reserva atomica en Mercado (evita doble venta y acuerdos duplicados)
-            reservarAcuerdo(IdAcuerdo, IdV, IdC, QSol, PrecioEur, QRes, DeDir, DeBat, OkRes, MotRes)[artifact_id(ArtMercado)];
+            reservarAcuerdo(T, IdAcuerdo, IdV, IdC, QSol, PrecioEur, QRes, OkRes, MotRes)[artifact_id(ArtMercado)];
             if (not OkRes) {
                 if (MotRes \== "SIN_SALDO_DISPONIBLE" & MotRes \== "BAJO_MINIMO_INTERCAMBIO") {
                     registrarRechazo(IdV, IdC, QSol, MotRes)[artifact_id(ArtMetricas)];
@@ -51,7 +51,7 @@
                 MotivoFinal = MotRes;
             } else {
                 // 3. Prueba de control (Seccion 4.5): averia en bateria emisora justo antes de entregar
-                comprobarAveriaControl(T, IdV, DeBat, DispararAv)[artifact_id(ArtReloj)];
+                comprobarAveriaControl(T, IdV, QRes, DispararAv)[artifact_id(ArtReloj)];
                 if (DispararAv) {
                     inyectarAveria(IdV, SocAv)[artifact_id(ArtBat)];
                     actualizarBateria(IdV, SocAv, true)[artifact_id(ArtMetricas)];
@@ -71,18 +71,10 @@
                     Exito = false;
                     MotivoFinal = MotTrans;
                 } else {
-                    // 5. Descuento en bateria emisora si parte de la entrega sale de bateria
-                    if (QEnt > DeDir + 0.0000001) {
-                        BatUsada = math.round((QEnt - DeDir) * 10000) / 10000;
-                    } else {
-                        BatUsada = 0.0;
-                    };
-
-                    descontarVenta(IdV, BatUsada, OkBat, MotBat, NuevoSoc)[artifact_id(ArtBat)];
+                    // 5. Descuento en la bateria emisora (toda la venta sale de la bateria)
+                    descontarVenta(IdAcuerdo, IdV, QEnt, OkBat, MotBat, NuevoSoc)[artifact_id(ArtBat)];
                     if (OkBat) {
-                        if (BatUsada > 0.0000001) {
-                            actualizarBateria(IdV, NuevoSoc, false)[artifact_id(ArtMetricas)];
-                        };
+                        actualizarBateria(IdV, NuevoSoc, false)[artifact_id(ArtMetricas)];
                         confirmarEntrega(IdAcuerdo, QEnt)[artifact_id(ArtMercado)];
                         registrarTransaccion(IdV, IdC, QEnt, PrecioEur)[artifact_id(ArtMetricas)];
                         QFinal = QEnt;

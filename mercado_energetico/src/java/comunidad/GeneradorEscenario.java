@@ -14,11 +14,11 @@ public class GeneradorEscenario {
 
     public static void main(String[] args) throws Exception {
         int n = ConfigSimulacion.NUM_VIVIENDAS;
-        if (n < 2) {
-            throw new IllegalArgumentException("num_viviendas debe ser >= 2");
-        }
 
         Random rng = new Random(ConfigSimulacion.SEMILLA_ALEATORIA);
+        // Generador aparte para la ambicion: asi cambiar los porcentajes de perfiles
+        // no altera las valoraciones ni los paneles del resto de viviendas.
+        Random rngAmbicion = new Random(ConfigSimulacion.SEMILLA_ALEATORIA + 1);
 
         // 1. Reparto de perfiles A, B, C, D segun porcentajes
         String[] perfiles = asignarPerfiles(n, rng);
@@ -47,6 +47,7 @@ public class GeneradorEscenario {
         out.println("/*");
         out.println(" * FICHERO GENERADO AUTOMATICAMENTE por comunidad.GeneradorEscenario");
         out.println(" * Editar escenario.properties en lugar de tocar este archivo a mano.");
+        out.println(" * Experimento: " + ConfigSimulacion.ID_EXPERIMENTO);
         out.println(" * Mecanismo: " + ConfigSimulacion.MECANISMO_ACTIVO
                 + " | Viviendas: " + n
                 + " | Viv/planta: " + ConfigSimulacion.VIVIENDAS_POR_PLANTA
@@ -84,11 +85,13 @@ public class GeneradorEscenario {
             vCompra = ConfigSimulacion.redondearEur(Math.max(pMin, Math.min(pMax, vCompra)));
 
             // Ambicion (0..100 %): A tira a su favor, B cede a favor del otro, C y D sinceros
+            // (se sortea siempre un valor por vivienda para que tampoco se desplacen entre si)
+            double sorteoAmbicion = rngAmbicion.nextDouble();
             int ambicion;
             if ("A".equals(letra)) {
-                ambicion = 60 + rng.nextInt(26); // 60..85 %
+                ambicion = 60 + (int) (sorteoAmbicion * 26); // 60..85 %
             } else if ("B".equals(letra)) {
-                ambicion = 60 + rng.nextInt(21); // 60..80 %
+                ambicion = 60 + (int) (sorteoAmbicion * 21); // 60..80 %
             } else {
                 ambicion = 0;
             }
@@ -159,17 +162,10 @@ public class GeneradorEscenario {
     }
 
     private static String[] asignarPerfiles(int n, Random rng) {
-        int suma = ConfigSimulacion.PCT_PERFIL_A
-                + ConfigSimulacion.PCT_PERFIL_B
-                + ConfigSimulacion.PCT_PERFIL_C
-                + ConfigSimulacion.PCT_PERFIL_D;
-        if (suma <= 0) {
-            suma = 100;
-        }
-
-        int nA = (n * ConfigSimulacion.PCT_PERFIL_A) / suma;
-        int nB = (n * ConfigSimulacion.PCT_PERFIL_B) / suma;
-        int nC = (n * ConfigSimulacion.PCT_PERFIL_C) / suma;
+        // ConfigSimulacion garantiza que los porcentajes suman 100
+        int nA = (n * ConfigSimulacion.PCT_PERFIL_A) / 100;
+        int nB = (n * ConfigSimulacion.PCT_PERFIL_B) / 100;
+        int nC = (n * ConfigSimulacion.PCT_PERFIL_C) / 100;
 
         String[] bolsa = new String[n];
         int idx = 0;

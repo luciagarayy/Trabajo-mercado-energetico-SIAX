@@ -141,9 +141,7 @@
         id_vivienda(IdV) & min_kwh(MinKwh) & bil_paso_eur(Paso) &
         art_mercado(ArtMercado) & art_red(ArtRed)
     <-  -bil_oferta(T, Ronda, IdC, _, _, _);
-        consultarSaldo(IdV, Dir, Bat)[artifact_id(ArtMercado)];
-        if (Dir > 0.0) { Exc = Dir; } else { Exc = 0.0; };
-        Disp = math.round((Exc + Bat) * 10000) / 10000;
+        consultarOfertaBateria(IdV, Disp)[artifact_id(ArtMercado)];
         if (Disp < MinKwh - 0.0000001) {
             !enviar_acl(AgC, tell, bil_resp(T, Ronda, IdV, rechazar));
         } else {

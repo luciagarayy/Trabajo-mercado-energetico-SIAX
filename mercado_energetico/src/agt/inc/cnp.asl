@@ -56,9 +56,7 @@
         id_vivienda(IdV) & min_kwh(MinKwh) &
         art_mercado(ArtMercado) & art_red(ArtRed)
     <-  -cfp_cnp(T, IdC, _);
-        consultarSaldo(IdV, Dir, Bat)[artifact_id(ArtMercado)];
-        if (Dir > 0.0) { Exc = Dir; } else { Exc = 0.0; };
-        Disp = math.round((Exc + Bat) * 10000) / 10000;
+        consultarOfertaBateria(IdV, Disp)[artifact_id(ArtMercado)];
         if (Disp >= MinKwh - 0.0000001) {
             obtenerPrecios(PVenta, PCompra)[artifact_id(ArtRed)];
             !calcular_oferta_venta(PVenta, PCompra, PMin);
