@@ -33,6 +33,14 @@ public class Reloj extends Artifact {
     private int viviendaAveriaControl = -1;
     private int intervaloReparacionControl = -1;
 
+    private boolean gestor() {
+        return "gestor_comunidad".equals(getOpUserName());
+    }
+
+    private boolean titular(int id) {
+        return id >= 1 && id <= ConfigSimulacion.NUM_VIVIENDAS && ("vivienda_" + id).equals(getOpUserName());
+    }
+
     void init() {
         defineObsProperty("intervalo", intervaloActual);
         defineObsProperty("fase", faseActual);
@@ -43,7 +51,7 @@ public class Reloj extends Artifact {
 
     @OPERATION
     public void confirmarListo(int idAgente) {
-        if (agentesListos.add(idAgente)) {
+        if (titular(idAgente) && agentesListos.add(idAgente)) {
             updateObsProperty("listos_count", agentesListos.size());
         }
     }
@@ -58,6 +66,11 @@ public class Reloj extends Artifact {
 
     @OPERATION
     public void iniciarIntervalo(int nuevoIntervalo) {
+        if (!gestor() || nuevoIntervalo != intervaloActual + 1
+                || nuevoIntervalo >= ConfigSimulacion.TOTAL_INTERVALOS) {
+            failed("apertura no autorizada o fuera de secuencia");
+            return;
+        }
         intervaloActual = nuevoIntervalo;
         viviendasExcluidas.clear();
         inicioIntervaloNanos = System.nanoTime();
@@ -85,12 +98,21 @@ public class Reloj extends Artifact {
     /** Avisa a las viviendas de que se abre una ronda de subasta y espera su confirmacion. */
     @OPERATION
     public void iniciarRondaSubasta(int ronda, OpFeedbackParam<Integer> esperadasOut) {
+        if (!gestor() || !ConfigSimulacion.esModoSubasta() || !"FASE_3_INTERCAMBIO".equals(faseActual)
+                || ronda < 1 || ronda > ConfigSimulacion.SUBASTA_MAX_RONDAS) {
+            failed("ronda fuera de la fase de intercambio");
+            return;
+        }
         abrirBarrera("RONDA_" + ronda, todasLasViviendas());
         esperadasOut.set(viviendasEsperadas.size());
         updateObsProperty("ronda_subasta", intervaloActual, ronda);
     }
 
     private void cambiarFase(String nuevaFase, Set<Integer> esperadas, OpFeedbackParam<Integer> esperadasOut) {
+        if (!gestor()) {
+            failed("solo el gestor puede cambiar la fase");
+            return;
+        }
         faseActual = nuevaFase;
         abrirBarrera(nuevaFase, esperadas);
         esperadasOut.set(viviendasEsperadas.size());
@@ -116,7 +138,8 @@ public class Reloj extends Artifact {
 
     @OPERATION
     public void confirmarFinFase(int idAgente, int intervalo, String clave) {
-        if (intervalo == intervaloActual && clave.equals(claveBarrera)
+        if (titular(idAgente) && agentesListos.contains(idAgente)
+                && intervalo == intervaloActual && !claveBarrera.isEmpty() && claveBarrera.equals(clave)
                 && viviendasEsperadas.contains(idAgente) && confirmacionesFase.add(idAgente)) {
             updateObsProperty("confirmaciones_fase", confirmacionesFase.size());
         }
@@ -133,7 +156,7 @@ public class Reloj extends Artifact {
     /** La vivienda no confirmo a tiempo: no se la vuelve a esperar en este periodo. */
     @OPERATION
     public void excluirVivienda(int idAgente) {
-        viviendasExcluidas.add(idAgente);
+        if (gestor() && viviendasEsperadas.contains(idAgente)) viviendasExcluidas.add(idAgente);
     }
 
     @OPERATION
@@ -217,7 +240,8 @@ public class Reloj extends Artifact {
     @OPERATION
     public void comprobarAveriaControl(int intervalo, int idVendedor, double deBateriaKwh,
                                        OpFeedbackParam<Boolean> dispararOut) {
-        if (ConfigSimulacion.ACTIVAR_AVERIA_BATERIA_ENTREGA
+        if (intervalo == intervaloActual && idVendedor >= 1 && idVendedor <= ConfigSimulacion.NUM_VIVIENDAS
+                && Double.isFinite(deBateriaKwh) && ConfigSimulacion.ACTIVAR_AVERIA_BATERIA_ENTREGA
                 && !averiaControlDisparada
                 && intervalo >= ConfigSimulacion.INTERVALO_MIN_AVERIA_BATERIA
                 && deBateriaKwh > ConfigSimulacion.EPS_KWH) {
@@ -232,7 +256,7 @@ public class Reloj extends Artifact {
 
     @OPERATION
     public void consultarReparacionControl(int intervalo, OpFeedbackParam<Integer> idVivOut) {
-        if (averiaControlDisparada && !reparacionControlHecha && intervalo >= intervaloReparacionControl) {
+        if (gestor() && averiaControlDisparada && !reparacionControlHecha && intervalo >= intervaloReparacionControl) {
             reparacionControlHecha = true;
             idVivOut.set(viviendaAveriaControl);
         } else {

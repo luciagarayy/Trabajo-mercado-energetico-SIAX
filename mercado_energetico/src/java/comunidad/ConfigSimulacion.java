@@ -135,21 +135,22 @@ public final class ConfigSimulacion {
         MECANISMO_ACTIVO = leerOpcion(p, "mecanismo", "mecanismo_activo", "SUBASTA_UNIFORME", MECANISMOS_VALIDOS);
         SEMILLA_ALEATORIA = leerLong(p, "semilla", "semilla_aleatoria", 42L);
         NUM_VIVIENDAS = leerIntEnRango(p, "numViviendas", "num_viviendas", 12, 2, Integer.MAX_VALUE);
-        int vpp = leerInt(p, "viviendasPorPlanta", "viviendas_por_planta", 3);
-        VIVIENDAS_POR_PLANTA = Math.max(1, vpp);
-        NUM_PLANTAS = (NUM_VIVIENDAS + VIVIENDAS_POR_PLANTA - 1) / VIVIENDAS_POR_PLANTA;
-        TOTAL_INTERVALOS = leerInt(p, "totalIntervalos", "total_intervalos", 96);
+        int vpp = leerIntEnRango(p, "viviendasPorPlanta", "viviendas_por_planta", 5, 1, Integer.MAX_VALUE);
+        VIVIENDAS_POR_PLANTA = vpp;
+        NUM_PLANTAS = 1 + (NUM_VIVIENDAS - 1) / VIVIENDAS_POR_PLANTA;
+        TOTAL_INTERVALOS = leerIntEnRango(p, "totalIntervalos", "total_intervalos", 96, 1, Integer.MAX_VALUE);
 
         PRECIO_RED_VENTA_EUR = redondearEur(leerDouble(p, "precioRedVentaEur", "precio_red_venta_eur", 0.05));
         PRECIO_RED_COMPRA_EUR = redondearEur(leerDouble(p, "precioRedCompraEur", "precio_red_compra_eur", 0.20));
 
-        PANELES_BASE_POR_VIVIENDA = leerInt(p, "panelesBasePorVivienda", "paneles_base_por_vivienda", 4);
+        PANELES_BASE_POR_VIVIENDA = leerIntEnRango(p, "panelesBasePorVivienda", "paneles_base_por_vivienda", 4, 1, Integer.MAX_VALUE - 1);
         CLIMA_SIMULACION = leerOpcion(p, "clima", "clima_simulacion", "VARIABLE", CLIMAS_VALIDOS);
 
         PORCENTAJE_BATERIAS = leerIntEnRango(p, "porcentajeBaterias", "porcentaje_baterias", 65, 0, 100);
-        RESERVA_BATERIA_PCT = leerIntEnRango(p, "reservaBatPct", "reserva_bateria_pct", 50, 0, 100);
-        if (RESERVA_BATERIA_PCT < RESERVA_MINIMA_PCT) {
-            System.err.println("[CONFIG] AVISO: reserva_bateria_pct=" + RESERVA_BATERIA_PCT
+        int reserva = leerIntEnRango(p, "reservaBatPct", "reserva_bateria_pct", 50, 0, 100);
+        RESERVA_BATERIA_PCT = Math.max(RESERVA_MINIMA_PCT, reserva);
+        if (reserva < RESERVA_MINIMA_PCT) {
+            System.err.println("[CONFIG] AVISO: reserva_bateria_pct=" + reserva
                     + " es menor que el suelo de seguridad; se aplicara " + RESERVA_MINIMA_PCT + " %.");
         }
         SOC_INICIAL_PCT = leerIntEnRango(p, "socInicialPct", "soc_inicial_pct", 30, 0, 100);
@@ -176,29 +177,29 @@ public final class ConfigSimulacion {
         LIMITE_FUSIBLE_GG_KWH = redondearKwh(leerDouble(p, "limiteFusibleKwh", "limite_fusible_gg_kwh", 2.3));
 
         double minCfg = redondearKwh(leerDouble(p, "minIntercambioKwh", "minimo_intercambio_kwh", 0.01));
-        MINIMO_INTERCAMBIO_KWH = (minCfg < 0.0001) ? 0.0001 : minCfg;
+        MINIMO_INTERCAMBIO_KWH = minCfg;
 
         SUBASTA_MAX_RONDAS = leerIntEnRango(p, "subastaMaxRondas", "subasta_max_rondas", 3, 1, Integer.MAX_VALUE);
         LIMITE_PARTICIPANTES_RONDA = leerIntEnRango(p, "limiteParticipantesRonda",
                 "limite_participantes_ronda", 20, 2, Integer.MAX_VALUE);
 
-        CNP_DEADLINE_MS = leerInt(p, "cnpDeadlineMs", "cnp_deadline_ms", 250);
-        CNP_MS_POR_VENDEDOR = leerInt(p, "cnpMsPorVendedor", "cnp_ms_por_vendedor", 2);
+        CNP_DEADLINE_MS = leerIntEnRango(p, "cnpDeadlineMs", "cnp_deadline_ms", 250, 1, Integer.MAX_VALUE);
+        CNP_MS_POR_VENDEDOR = leerIntEnRango(p, "cnpMsPorVendedor", "cnp_ms_por_vendedor", 2, 0, Integer.MAX_VALUE);
 
-        BILATERAL_MAX_RONDAS = leerInt(p, "bilateralMaxRondas", "bilateral_max_rondas", 16);
-        BILATERAL_MAX_PAREJAS = leerInt(p, "bilateralMaxParejas", "bilateral_max_parejas", 3);
+        BILATERAL_MAX_RONDAS = leerIntEnRango(p, "bilateralMaxRondas", "bilateral_max_rondas", 16, 1, Integer.MAX_VALUE);
+        BILATERAL_MAX_PAREJAS = leerIntEnRango(p, "bilateralMaxParejas", "bilateral_max_parejas", 3, 1, Integer.MAX_VALUE);
         BILATERAL_PASO_EUR = redondearEur(leerDouble(p, "bilateralPasoEur", "bilateral_paso_eur", 0.01));
-        BILATERAL_TIMEOUT_MS = leerInt(p, "bilateralTimeoutMs", "bilateral_timeout_ms", 100);
+        BILATERAL_TIMEOUT_MS = leerIntEnRango(p, "bilateralTimeoutMs", "bilateral_timeout_ms", 100, 1, Integer.MAX_VALUE);
 
         MOSTRAR_WEB = leerBool(p, "mostrarWeb", "mostrar_web", true);
-        PUERTO_WEB = leerInt(p, "puertoWeb", "puerto_web", 8080);
-        PAUSA_INTERVALO_MS = leerInt(p, "pausaMs", "pausa_intervalo_ms", 150);
+        PUERTO_WEB = leerIntEnRango(p, "puertoWeb", "puerto_web", 8080, 1, 65535);
+        PAUSA_INTERVALO_MS = leerIntEnRango(p, "pausaMs", "pausa_intervalo_ms", 150, 0, 3000);
         LOG_DETALLADO = leerBool(p, "logDetallado", "log_detallado", true);
-        SALIR_AL_FINALIZAR = Boolean.parseBoolean(System.getProperty("salirAlFinalizar", "false"));
+        SALIR_AL_FINALIZAR = leerBool(p, "salirAlFinalizar", "salir_al_finalizar", false);
 
         ACTIVAR_AVERIA_BATERIA_ENTREGA = leerBool(p, "averiaBateria", "activar_averia_bateria_entrega", false);
-        INTERVALO_MIN_AVERIA_BATERIA = leerInt(p, "intervaloMinAveriaBateria", "intervalo_min_averia_bateria", 30);
-        DURACION_AVERIA_BATERIA = leerInt(p, "duracionAveriaBateria", "duracion_averia_bateria", 4);
+        INTERVALO_MIN_AVERIA_BATERIA = leerIntEnRango(p, "intervaloMinAveriaBateria", "intervalo_min_averia_bateria", 30, 0, Integer.MAX_VALUE);
+        DURACION_AVERIA_BATERIA = leerIntEnRango(p, "duracionAveriaBateria", "duracion_averia_bateria", 4, 1, Integer.MAX_VALUE);
 
         ACTIVAR_AVERIA_SOLAR = leerBool(p, "averiaSolar", "activar_averia_solar", false);
         INTERVALO_INICIO_AVERIA_SOLAR = leerInt(p, "intervaloInicioAveriaSolar", "intervalo_inicio_averia_solar", 48);
@@ -214,10 +215,43 @@ public final class ConfigSimulacion {
         VIVIENDA_TIMEOUT = leerInt(p, "viviendaTimeout", "vivienda_timeout", 3);
         INTERVALO_TIMEOUT = leerInt(p, "intervaloTimeout", "intervalo_timeout", 35);
 
+        validarEscenario();
         String sufijo = ID_EXPERIMENTO + "_" + MECANISMO_ACTIVO.toLowerCase(Locale.ROOT)
                 + "_n" + NUM_VIVIENDAS + "_s" + SEMILLA_ALEATORIA;
         RUTA_CSV_INTERVALOS = "resultados/metricas_" + sufijo + ".csv";
         RUTA_LOG = "log/simulacion_" + sufijo + ".log";
+    }
+
+    private static void validarEscenario() {
+        if (PRECIO_RED_VENTA_EUR < 0 || PRECIO_RED_COMPRA_EUR <= PRECIO_RED_VENTA_EUR) {
+            abortar("debe cumplirse 0 <= precio_red_venta_eur < precio_red_compra_eur");
+        }
+        if (E_MAX_INTERVALO_KWH <= 0 || LIMITE_FUSIBLE_GG_KWH <= 0 || MINIMO_INTERCAMBIO_KWH <= 0) {
+            abortar("potencia, limite del fusible y minimo por intercambio deben ser positivos tras redondear");
+        }
+        if (BILATERAL_PASO_EUR <= 0 || (long) CNP_MS_POR_VENDEDOR * NUM_VIVIENDAS + CNP_DEADLINE_MS > Integer.MAX_VALUE) {
+            abortar("paso bilateral o plazo total de CNP fuera de rango");
+        }
+        if (ACTIVAR_AVERIA_SOLAR) {
+            validarVentana("solar", INTERVALO_INICIO_AVERIA_SOLAR, INTERVALO_FIN_AVERIA_SOLAR);
+        }
+        if (ACTIVAR_AVERIA_PERMUTADOR) {
+            validarVentana("permutador", INTERVALO_INICIO_AVERIA_PERMUTADOR, INTERVALO_FIN_AVERIA_PERMUTADOR);
+        }
+        if (ACTIVAR_AVERIA_BATERIA_ENTREGA && (INTERVALO_MIN_AVERIA_BATERIA >= TOTAL_INTERVALOS
+                || (long) TOTAL_INTERVALOS - 1 + DURACION_AVERIA_BATERIA > Integer.MAX_VALUE)) {
+            abortar("revisa el inicio y duracion de la averia de bateria");
+        }
+        if (ACTIVAR_TIMEOUT_PRUEBA && (VIVIENDA_TIMEOUT < 1 || VIVIENDA_TIMEOUT > NUM_VIVIENDAS
+                || INTERVALO_TIMEOUT < 0 || INTERVALO_TIMEOUT >= TOTAL_INTERVALOS)) {
+            abortar("vivienda o intervalo de la prueba de timeout fuera del escenario");
+        }
+    }
+
+    private static void validarVentana(String nombre, int inicio, int fin) {
+        if (inicio < 0 || inicio >= fin || fin > TOTAL_INTERVALOS) {
+            abortar("averia " + nombre + " requiere 0 <= inicio < fin <= total_intervalos");
+        }
     }
 
     // --- Utilidades de precision decimal (BigDecimal) ---
@@ -396,7 +430,9 @@ public final class ConfigSimulacion {
             return defecto;
         }
         try {
-            return Double.parseDouble(txt.replace(',', '.'));
+            double valor = Double.parseDouble(txt.replace(',', '.'));
+            if (!Double.isFinite(valor)) abortar(claveArchivo + " debe ser un numero finito");
+            return valor;
         } catch (NumberFormatException e) {
             abortar(claveArchivo + "='" + txt + "' no es un numero");
             return defecto;

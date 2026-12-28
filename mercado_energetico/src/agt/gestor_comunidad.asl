@@ -54,8 +54,14 @@
         +num_barrera(0);
         +acuerdos_ronda(0);
 
+        // El JCM asigna el rol. Esperar la confirmacion de Moise para el propio gestor.
+        .wait(play(gestor_comunidad, gestor, comunidad_grp), 15000);
         .print("[GESTOR] Esperando a que se inicialicen las ", N, " viviendas...");
         !abrir_barrera(0, "ARRANQUE", N, 10000 + (100 * N), arrancar).
+
+-!iniciar_gestor
+    <-  .print("[INCOMPLETA] No se pudo iniciar el gestor. Revisar los artefactos y el rol en Moise.");
+        .stopMAS.
 
 +!continuar(arrancar, _T)
     :   mecanismo_activo(Mec) & total_intervalos(TotalT)
@@ -115,8 +121,7 @@
     :   barrera(K, T, "CASACION", _, _) & art_metricas(ArtMetricas)
     <-  .concat("t=", T + 1, " el subastador no termina la casacion a tiempo", Msg);
         registrarAvisoBarrera(Msg)[artifact_id(ArtMetricas)];
-        -+acuerdos_ronda(-1);
-        !superar_barrera(K).
+        !abortar_periodo(T, "casacion sin confirmar").
 +!vence_barrera(K)
     :   barrera(K, T, Fase, _, _)
     <-  !obtener_pendientes(Fase, Pendientes);
@@ -194,9 +199,15 @@
         calcularMaximoCasable(MaxCas)[artifact_id(ArtMercado)];
         registrarCasableMaximo(MaxCas, BCom)[artifact_id(ArtMetricas)];
 
-        actualizarFase(T, "FASE_3_INTERCAMBIO")[artifact_id(ArtMetricas)];
-        abrirIntercambio[artifact_id(ArtMercado)];
-        !ejecutar_fase3(T, Mec).
+        // Sin ofertas de bateria o sin demanda no se abre una ronda vacia.
+        consultarInteresados(_EnCola, HayDosLados)[artifact_id(ArtMercado)];
+        if (Mec == "SIN_MERCADO" | not HayDosLados) {
+            !continuar(fase4, T);
+        } else {
+            actualizarFase(T, "FASE_3_INTERCAMBIO")[artifact_id(ArtMetricas)];
+            abrirIntercambio[artifact_id(ArtMercado)];
+            !ejecutar_fase3(T, Mec);
+        }.
 
 // FASE 4 (G4): Liquidacion residual con la red externa
 +!continuar(fase4, T)
@@ -206,6 +217,7 @@
         if (not Limpio) {
             .concat("t=", T + 1, " queda alguna entrega entre vecinos sin terminar al liquidar", MsgC);
             registrarAvisoBarrera(MsgC)[artifact_id(ArtMetricas)];
+            !abortar_periodo(T, "quedan entregas pendientes");
         };
         actualizarFase(T, "FASE_4_LIQUIDACION")[artifact_id(ArtMetricas)];
         establecerFase("FASE_4_LIQUIDACION", _)[artifact_id(ArtReloj)];
@@ -228,10 +240,13 @@
 // ----------------------------------------------------------------------------
 // COORDINACION DE FASE 3
 // ----------------------------------------------------------------------------
-+!ejecutar_fase3(T, "SIN_MERCADO")
-    :   art_reloj(ArtReloj)
-    <-  establecerFase("FASE_3_INTERCAMBIO", _)[artifact_id(ArtReloj)];
-        !continuar(fase4, T).
+// Si hay una reserva sin resolver, no exportar un dia como si fuera valido.
++!abortar_periodo(T, Motivo) : art_metricas(A)
+    <-  .concat("[INCOMPLETA] t=", T + 1, " ", Motivo, ". Se detiene sin publicar un resumen.", Msg);
+        registrarEventoLog(Msg)[artifact_id(A)];
+        .print(Msg);
+        .stopMAS;
+        .fail.
 
 +!ejecutar_fase3(T, Mec)
     :   (Mec == "CNP" | Mec == "BILATERAL") &
@@ -305,6 +320,9 @@
     <-  liquidarResidual(T, Id, SaldoKwh, ImporteEur, Ok)[artifact_id(ArtRed)];
         if (Ok) {
             registrarLiquidacionRed(Id, SaldoKwh, ImporteEur)[artifact_id(ArtMetricas)];
+        } else {
+            .concat("liquidacion rechazada para vivienda_", Id, Motivo);
+            !abortar_periodo(T, Motivo);
         }.
 
 // Balances que llegaron con su periodo ya liquidado (viviendas excluidas en la fase 1)
