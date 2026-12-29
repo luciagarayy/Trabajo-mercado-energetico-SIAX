@@ -80,15 +80,7 @@
     <-  if (PC + 0.00000001 >= PV) {
             // Acuerdo alcanzado: punto medio redondeado HALF_UP a 5 decimales
             PFinal = math.round(((PC + PV) / 2) * 100000) / 100000;
-            .concat("bil_", T, "_", IdC, "_", IdV, "_", Seq, IdAc);
-            !ejecutar_entrega_fisica(T, IdAc, IdV, IdC, Dem, PFinal, QEf, Exito, _Mot);
-            .concat("vivienda_", IdV, StrV);
-            .term2string(AgV, StrV);
-            if (Exito) {
-                !enviar_acl(AgV, tell, bil_fin(T, IdC, acuerdo(QEf, PFinal)));
-            } else {
-                !enviar_acl(AgV, tell, bil_fin(T, IdC, fallido));
-            };
+            !entregar_acuerdo_bil(T, IdC, IdV, Dem, PFinal, Seq, _QEf, _Exito, _Mot);
         } elif (Ronda < MaxR) {
             // Riesgo de conflicto del comprador (ecuacion 13; 2.0 = en su limite de reserva)
             if (PC >= PMaxC - 0.00000001) {
@@ -107,9 +99,7 @@
                 .concat("[BILATERAL] t=", T + 1, " vivienda_", IdC, " y vivienda_", IdV,
                         " sin acuerdo (limites PC=", PC, ", PV=", PV, ")", MsgSin);
                 registrarDetalleLog(MsgSin)[artifact_id(ArtMetricas)];
-                .concat("vivienda_", IdV, StrV);
-                .term2string(AgV, StrV);
-                !enviar_acl(AgV, tell, bil_fin(T, IdC, sin_acuerdo));
+                !cerrar_sin_acuerdo_bil(T, IdC, IdV, Dem, PV, RV, PCompra, PMaxC, Seq);
             } else {
                 // Cede quien tenga menor o igual riesgo (si empatan, ceden ambos)
                 if (RC <= RV + 0.00000001 & PC < PMaxC - 0.00000001) {
@@ -124,10 +114,30 @@
             .concat("[BILATERAL] t=", T + 1, " vivienda_", IdC, " y vivienda_", IdV,
                     " sin acuerdo al agotar rondas (PC=", PC, ", PV=", PV, ")", MsgMax);
             registrarDetalleLog(MsgMax)[artifact_id(ArtMetricas)];
-            .concat("vivienda_", IdV, StrV);
-            .term2string(AgV, StrV);
-            !enviar_acl(AgV, tell, bil_fin(T, IdC, sin_acuerdo));
+            !cerrar_sin_acuerdo_bil(T, IdC, IdV, Dem, PV, RV, PCompra, PMaxC, Seq);
         }.
+
++!entregar_acuerdo_bil(T, IdC, IdV, Dem, Precio, Seq, QEf, Exito, Mot)
+    <-  .concat("bil_", T, "_", IdC, "_", IdV, "_", Seq, IdAc);
+        !ejecutar_entrega_fisica(T, IdAc, IdV, IdC, Dem, Precio, QEf, Exito, Mot);
+        .concat("vivienda_", IdV, StrV);
+        .term2string(AgV, StrV);
+        if (Exito) {
+            !enviar_acl(AgV, tell, bil_fin(T, IdC, acuerdo(QEf, Precio)));
+        } else {
+            !enviar_acl(AgV, tell, bil_fin(T, IdC, fallido));
+        }.
+
+// Plan B: RV = 2.0 indica que PV ya es el minimo del vendedor. Si supera el limite del
+// comprador pero sigue siendo mas barato que la red, se compra a ese minimo.
++!cerrar_sin_acuerdo_bil(T, IdC, IdV, Dem, PV, RV, PCompra, PMaxC, Seq)
+    :   plan_b_comprador(true) & RV > 1.5 & PV > PMaxC + 0.00000001 & PV < PCompra - 0.00000001
+    <-  !entregar_acuerdo_bil(T, IdC, IdV, Dem, PV, Seq, QEf, Exito, Mot);
+        !anotar_plan_b("BILATERAL", T, IdC, IdV, PMaxC, PV, QEf, Exito, Mot).
++!cerrar_sin_acuerdo_bil(T, IdC, IdV, _Dem, _PV, _RV, _PCompra, _PMaxC, _Seq)
+    <-  .concat("vivienda_", IdV, StrV);
+        .term2string(AgV, StrV);
+        !enviar_acl(AgV, tell, bil_fin(T, IdC, sin_acuerdo)).
 
 // ----------------------------------------------------------------------------
 // RESPUESTA DEL VENDEDOR (concesion monotona simetrica)

@@ -75,14 +75,24 @@ respuestas_recibidas(T, Vends) :-
         if (DefPend < MinKwh - 0.0000001) {
             !enviar_rechazos_cnp(T, IdC, ListaProp);
         } else {
-            !elegir_mejor_cnp(ListaProp, PMax, ninguno, 99999.0, 0.0, 0.0, MejorV, MejorDisp, MejorP);
+            !elegir_mejor_cnp(ListaProp, PMax, ninguno, 99999.0, 0.0, 0.0, V1, D1, P1);
+            if (V1 == ninguno) {
+                !elegir_plan_b_cnp(ListaProp, MejorV, MejorDisp, MejorP);
+                PlanB = true;
+            } else {
+                MejorV = V1; MejorDisp = D1; MejorP = P1;
+                PlanB = false;
+            };
             if (MejorV == ninguno) {
                 !enviar_rechazos_cnp(T, IdC, ListaProp);
             } else {
                 .delete(p(MejorV, MejorDisp, MejorP), ListaProp, Resto);
                 if (DefPend < MejorDisp) { QPedir = DefPend; } else { QPedir = MejorDisp; };
                 .concat("cnp_", T, "_", IdC, "_", MejorV, "_", Seq, IdAc);
-                !ejecutar_entrega_fisica(T, IdAc, MejorV, IdC, QPedir, MejorP, QEf, Exito, _Mot);
+                !ejecutar_entrega_fisica(T, IdAc, MejorV, IdC, QPedir, MejorP, QEf, Exito, Mot);
+                if (PlanB) {
+                    !anotar_plan_b("CNP", T, IdC, MejorV, PMax, MejorP, QEf, Exito, Mot);
+                };
 
                 .concat("vivienda_", MejorV, StrV);
                 .term2string(AgV, StrV);
@@ -109,6 +119,26 @@ respuestas_recibidas(T, Vends) :-
             };
         } else {
             !elegir_mejor_cnp(Resto, PMax, CurV, CurNota, CurD, CurP, OutV, OutD, OutP);
+        }.
+
+// Plan B: ninguna propuesta pendiente entra en PMax. Se toma la mas barata si mejora a la red.
++!elegir_plan_b_cnp(ListaProp, OutV, OutD, OutP)
+    :   plan_b_comprador(true) & art_red(ArtRed)
+    <-  obtenerPrecios(_PVenta, PCompra)[artifact_id(ArtRed)];
+        !mas_barata_cnp(ListaProp, PCompra, ninguno, 99999.0, -1, 0.0, OutV, OutD, OutP).
++!elegir_plan_b_cnp(_ListaProp, ninguno, 0.0, 0.0).
+
+// Manda el precio. En empate, mayor afinidad (Perfil D) y despues la primera de la lista,
+// igual que en elegir_mejor_cnp.
++!mas_barata_cnp([], _PCompra, CurV, CurP, _CurNivel, CurD, CurV, CurD, CurP).
+
++!mas_barata_cnp([p(IdV, Disp, P) | Resto], PCompra, CurV, CurP, CurNivel, CurD, OutV, OutD, OutP)
+    <-  !nivel_afinidad(IdV, Nivel);
+        if (P < PCompra - 0.00000001 &
+            (P < CurP - 0.00000001 | (P <= CurP + 0.00000001 & Nivel > CurNivel))) {
+            !mas_barata_cnp(Resto, PCompra, IdV, P, Nivel, Disp, OutV, OutD, OutP);
+        } else {
+            !mas_barata_cnp(Resto, PCompra, CurV, CurP, CurNivel, CurD, OutV, OutD, OutP);
         }.
 
 +!enviar_rechazos_cnp(_T, _IdC, []).

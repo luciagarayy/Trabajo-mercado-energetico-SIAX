@@ -56,6 +56,7 @@ def propsPermitidas = [
     'bilateralMaxParejas',
     'bilateralPasoEur',
     'bilateralTimeoutMs',
+    'planBComprador',
     'mostrarWeb',
     'puertoWeb',
     'pausaMs',

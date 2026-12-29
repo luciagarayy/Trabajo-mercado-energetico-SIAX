@@ -50,6 +50,19 @@ joined_organizacion(W) :- joined(N, W) & .term2string(N, S) & .substring("comuni
         registrarDetalleLog(Linea)[artifact_id(ArtMetricas)];
         .send(Destino, Perf, Contenido).
 
+// Deja constancia (tambien con log_detallado=false) de cada compra por encima del limite propio
+// pero por debajo del precio de la red. Solo "[PLAN B]" cuenta como uso; el intento fallido no.
++!anotar_plan_b(Protocolo, T, IdC, IdV, PMax, P, Q, true, _Mot)
+    :   art_metricas(ArtMetricas)
+    <-  .concat("[PLAN B] ", Protocolo, " t=", T + 1, " vivienda_", IdC, " compra ", Q, " kWh a vivienda_", IdV,
+                " a ", P, " EUR/kWh (su maximo era ", PMax, ")", Msg);
+        registrarEventoLog(Msg)[artifact_id(ArtMetricas)].
++!anotar_plan_b(Protocolo, T, IdC, IdV, _PMax, P, _Q, false, Mot)
+    :   art_metricas(ArtMetricas)
+    <-  .concat("[PLAN B FALLIDO] ", Protocolo, " t=", T + 1, " vivienda_", IdC, " con vivienda_", IdV,
+                " a ", P, " EUR/kWh: ", Mot, Msg);
+        registrarEventoLog(Msg)[artifact_id(ArtMetricas)].
+
 // Entrega con reserva y compensacion de fallos previstos entre artefactos:
 // validar precio -> reservar -> prueba control averia -> permutador -> bateria -> confirmar/revertir
 +!ejecutar_entrega_fisica(T, IdAcuerdo, IdV, IdC, QSol, PrecioEur, QFinal, Exito, MotivoFinal)

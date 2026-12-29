@@ -90,6 +90,7 @@ public final class ConfigSimulacion {
     public static final int BILATERAL_MAX_PAREJAS;
     public static final double BILATERAL_PASO_EUR;
     public static final int BILATERAL_TIMEOUT_MS;
+    public static final boolean PLAN_B_COMPRADOR;
 
     // 8. Visor web opcional, velocidad y log
     public static final boolean MOSTRAR_WEB;
@@ -203,6 +204,7 @@ public final class ConfigSimulacion {
         BILATERAL_MAX_PAREJAS = leerIntEnRango(p, "bilateralMaxParejas", "bilateral_max_parejas", 3, 1, Integer.MAX_VALUE);
         BILATERAL_PASO_EUR = redondearEur(leerDouble(p, "bilateralPasoEur", "bilateral_paso_eur", 0.01));
         BILATERAL_TIMEOUT_MS = leerIntEnRango(p, "bilateralTimeoutMs", "bilateral_timeout_ms", 100, 1, Integer.MAX_VALUE);
+        PLAN_B_COMPRADOR = leerBool(p, "planBComprador", "plan_b_comprador", true);
 
         MOSTRAR_WEB = leerBool(p, "mostrarWeb", "mostrar_web", true);
         PUERTO_WEB = leerIntEnRango(p, "puertoWeb", "puerto_web", 8080, 1, 65535);

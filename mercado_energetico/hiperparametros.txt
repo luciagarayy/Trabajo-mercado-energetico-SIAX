@@ -40,6 +40,7 @@ bilateral_max_rondas                  -DbilateralMaxRondas=                  16
 bilateral_max_parejas                 -DbilateralMaxParejas=                 3
 bilateral_paso_eur                    -DbilateralPasoEur=                    0.01
 bilateral_timeout_ms                  -DbilateralTimeoutMs=                  100
+plan_b_comprador                      -DplanBComprador=                      true
 clima_simulacion                      -Dclima=                               VARIABLE
 mostrar_web                           -DmostrarWeb=                          true
 salir_al_finalizar                    -DsalirAlFinalizar=                    false

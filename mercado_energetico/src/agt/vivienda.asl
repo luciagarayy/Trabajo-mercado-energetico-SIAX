@@ -48,6 +48,7 @@
 
         obtenerConfigGeneral(_TotalT, Mec, _N, MinKwh, _ResBat, VivPorPlanta)[artifact_id(ArtReloj)];
         obtenerConfigTiempos(CnpBase, CnpPorVend, BilMaxR, BilMaxP, BilPasoEur, BilTO)[artifact_id(ArtReloj)];
+        obtenerConfigPlanB(PlanB)[artifact_id(ArtReloj)];
         obtenerConfigTimeoutPrueba(ActTO, VivTO, TTO)[artifact_id(ArtReloj)];
 
         +mecanismo_activo(Mec);
@@ -59,6 +60,7 @@
         +bil_max_parejas(BilMaxP);
         +bil_paso_eur(BilPasoEur);
         +bil_timeout_ms(BilTO);
+        +plan_b_comprador(PlanB);
         +config_timeout(ActTO, VivTO, TTO);
 
         registrarPaneles(Id, NumPaneles)[artifact_id(ArtSolar)];

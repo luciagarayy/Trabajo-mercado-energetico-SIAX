@@ -70,6 +70,7 @@ public class RecolectorMetricas extends Artifact {
     private final ReferenciaSinMercado referencia = new ReferenciaSinMercado(ConfigSimulacion.NUM_VIVIENDAS);
     private boolean lecturaInvalida;
     private int timeoutsBilaterales;
+    private int usosPlanB;
 
     // --- Datos por vivienda (1..N) ---
     private String[] perfilPorViv;
@@ -532,6 +533,7 @@ public class RecolectorMetricas extends Artifact {
     @OPERATION
     public void registrarEventoLog(String texto) {
         if (texto.startsWith("[TIMEOUT BILATERAL]")) timeoutsBilaterales++;
+        if (texto.startsWith("[PLAN B]")) usosPlanB++;
         escribirLog(texto);
         anadirEventoWeb(texto);
     }
@@ -892,7 +894,8 @@ public class RecolectorMetricas extends Artifact {
             + "paneles_base,reserva_base_pct,soc_inicial_pct,minimo_kwh,tarifa_venta,tarifa_compra,emax_kwh,fusible_kwh,"
             + "factor_demanda,desfase_max_intervalos,viviendas_por_planta,intervalos_previstos,solar_kwh,consumo_kwh,"
             + "coste_neto_eur,compra_referencia_kwh,vertido_referencia_kwh,coste_referencia_eur,ahorro_vs_sin_mercado_eur,"
-            + "carga_referencia_kwh,delta_carga_final_kwh,timeouts_bilaterales,timeout_bilateral_ms,cnp_deadline_ms,politica_reserva,ahorro_con_carga_a_tarifa_eur";
+            + "carga_referencia_kwh,delta_carga_final_kwh,timeouts_bilaterales,timeout_bilateral_ms,cnp_deadline_ms,politica_reserva,ahorro_con_carga_a_tarifa_eur,"
+            + "plan_b_comprador,usos_plan_b";
 
     /**
      * Si el resumen existente es de una version con otras columnas, lo renombra (sin borrarlo)
@@ -998,7 +1001,7 @@ public class RecolectorMetricas extends Artifact {
             if ("COMPLETA".equals(estadoEjecucion)) {
                 pw.print(ahorroConCarga(netoEur, cargaFinKwh).toPlainString());
             }
-            pw.println();
+            pw.println("," + ConfigSimulacion.PLAN_B_COMPRADOR + "," + usosPlanB);
             if (pw.checkError()) throw new IOException("Escritura incompleta de " + comp);
             log("[METRICAS] Fila anadida a: " + comp.getPath());
         } catch (IOException e) {

@@ -98,7 +98,7 @@ def validar(salida, ident, mecanismo, n, semilla, periodos, caso, planta, contro
         control = fila
     exigir(control is not None, "Sin control válido para comparar")
     for k in ("semilla", "n_viviendas", "viviendas_por_planta", "paneles_base", "clima",
-              "porcentaje_baterias", "politica_reserva", "reserva_base_pct", "tarifa_compra", "tarifa_venta", "factor_demanda",
+              "porcentaje_baterias", "politica_reserva", "plan_b_comprador", "reserva_base_pct", "tarifa_compra", "tarifa_venta", "factor_demanda",
               "desfase_max_intervalos", "solar_kwh", "consumo_kwh", "carga_inicial_baterias_kwh"):
         exigir(fila[k] == control[k], f"Escenario distinto del control en {k}")
     for k, real in CONTROLES.items():
@@ -132,6 +132,8 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
         ajustes["politicaReserva"] = op.politica_reserva
     if op.reserva is not None:
         ajustes["reservaBatPct"] = op.reserva
+    if op.plan_b:
+        ajustes["planBComprador"] = op.plan_b
     if op.admision_ms is not None:
         ajustes["admisionMs"] = op.admision_ms
     if op.trabajo_ms is not None:
@@ -190,6 +192,8 @@ def lote(op):
                 r = validar(datos, ident, m, op.n, semilla, op.periodos, caso, op.planta, control)
                 if op.politica_reserva:
                     exigir(r["politica_reserva"] == op.politica_reserva, "Política inesperada")
+                if op.plan_b:
+                    exigir(r["plan_b_comprador"] == op.plan_b, "Plan B inesperado")
                 if op.reserva is not None:
                     exigir(int(r["reserva_base_pct"]) == max(20, op.reserva), "Reserva inesperada")
             except (sp.SubprocessError, OSError, ValueError, KeyError, TypeError, InvalidOperation, csv.Error) as e:
@@ -232,6 +236,8 @@ def main():
     p.add_argument("planta", type=int, nargs="?", default=5)
     p.add_argument("--politica-reserva", choices=("FIJA", "HORARIA", "PREVISION"))
     p.add_argument("--reserva", type=int, help="Porcentaje base para ventas, de 0 a 100")
+    p.add_argument("--plan-b", choices=("true", "false"),
+                   help="Plan B del comprador en CNP y BILATERAL. Sin indicarlo, el de escenario.properties")
     p.add_argument("--semillas", default="42", help="Una semilla, lista 1,4,42 o rango inclusivo 1-20")
     p.add_argument("--casos", default="base", help="Lista de base,solar,moderado")
     p.add_argument("--prueba", action="store_true", help="Solo 3 periodos con carga inicial del 90 por ciento")
