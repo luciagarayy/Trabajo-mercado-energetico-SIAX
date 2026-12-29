@@ -4,7 +4,7 @@
 
 Este proyecto simula cómo los vecinos de un edificio comparten energía de una instalación fotovoltaica. Cada 15 minutos, los agentes calculan la producción y el consumo de su vivienda, gestionan la batería si disponen de ella y deciden cuánta energía comprar o vender. La red eléctrica externa cubre el déficit restante y recibe los excedentes.
 
-El simulador permite comparar el autoconsumo individual con cuatro formas de intercambio entre vecinos. Se miden la energía intercambiada, el ahorro y su reparto entre viviendas, el número de mensajes y el tiempo de ejecución.
+El simulador permite comparar el autoconsumo individual con cuatro formas de intercambio entre vecinos. Se miden la energía intercambiada, la factura frente a un control sin mercado, el reparto del margen entre viviendas, el número de mensajes y el tiempo de ejecución.
 
 ## Puesta en marcha
 
@@ -37,16 +37,16 @@ El repositorio incluye el **Gradle Wrapper**. La primera ejecución necesita con
 | Windows (PowerShell o CMD) | `.\gradlew.bat run` | `.\gradlew.bat run "-DmostrarWeb=false" "-DpausaMs=0" "-DsalirAlFinalizar=true"` |
 | Linux y macOS | `./gradlew run` | `./gradlew run -DmostrarWeb=false -DpausaMs=0 -DsalirAlFinalizar=true` |
 
-Cuando la consola anuncie que el visor está disponible, abre [http://localhost:8080](http://localhost:8080). Al terminar la simulación, el proceso sigue activo para que puedas revisar el estado final. Pulsa **Cerrar simulación** en el visor para finalizar la ejecución.
+Abre el [visor principal](http://127.0.0.1:8080/) o el [visor clásico](http://127.0.0.1:8080/clasico) mientras corre la simulación. Comparten el servidor y los controles. El principal mantiene el histórico de periodos cerrados aunque entres tarde. Puedes guardar una copia local del resumen antes de cerrar el visor.
 
 ## Escenarios y configuración
 
-El [escenario predeterminado](mercado_energetico/escenario.properties) utiliza una subasta uniforme con 12 viviendas, semilla 42 y 96 periodos de 15 minutos. La prueba de avería de batería está activada.
+El [escenario predeterminado](mercado_energetico/escenario.properties) utiliza una subasta uniforme con 12 viviendas, semilla 42 y 96 periodos de 15 minutos. Las averías están desactivadas. Cada hogar puede publicar su posición al completar sus comprobaciones. Solo se vende desde batería por encima de la reserva. Las viviendas sin batería pueden comprar para cubrir déficit y vierten su excedente a la red.
 
 | Escenario | Cómo se realiza el intercambio |
 |---|---|
 | `SIN_MERCADO` | Cada vivienda gestiona su propio consumo e intercambia energía únicamente con la red externa. |
-| `SUBASTA_UNIFORME` | El subastador empareja las órdenes compatibles y aplica un precio común a todos los acuerdos del periodo. |
+| `SUBASTA_UNIFORME` | El subastador empareja las órdenes compatibles y aplica un precio común a todos los acuerdos de cada ronda. |
 | `SUBASTA_DISCRIMINATORIA` | Cada pareja acuerda un precio igual al punto medio entre el precio pedido por el vendedor y el ofrecido por el comprador. |
 | `CNP` | El comprador solicita propuestas a los vendedores y puede adjudicar la compra a varios de ellos. |
 | `BILATERAL` | Comprador y vendedor negocian por rondas mediante concesiones de precio. |
@@ -60,12 +60,17 @@ Los archivos de cada ejecución se guardan en `mercado_energetico/`.
 | Archivo | Contenido |
 |---|---|
 | `resultados/metricas_*.csv` | Métricas por periodo, con energía en kWh e importes en euros. |
-| `resultados/resumen_comparativo.csv` | Una fila por ejecución, añadida al final del archivo. |
+| `resultados/resumen_comparativo.csv` | Ejecuciones completas sin fallos forzados. |
+| `resultados/resumen_excluidas.csv` | Pruebas de fallo y ejecuciones detectadas como incompletas, parciales o inconsistentes. |
 | `log/simulacion_*.log` | Registro de la ejecución y de los intercambios entre agentes. |
 
-Repetir un mecanismo con el mismo número de viviendas y semilla puede sobrescribir el CSV por periodos y el log. La tarea `clean` también elimina la carpeta `log/`. Guarda aparte los experimentos que quieras conservar junto con sus parámetros y el identificador del commit.
+Usa un `-DidExperimento` distinto por ejecución manual. El identificador, mecanismo, tamaño y semilla forman el nombre del log y el CSV por periodo. Repetir los cuatro puede sobrescribirlos. Guarda las trazas antes de ejecutar `clean`.
 
-Si conservas resultados de versiones anteriores, inicia las comparaciones con un resumen nuevo. Algunos registros antiguos expresan la energía en Wh y los actuales utilizan kWh.
+## Comparar los mecanismos
+
+Desde `mercado_energetico`, con Java 21 y Python 3.9 o posterior, ejecuta `python3 comparar.py 12 5 --semillas 42 --casos base,solar`. En Windows puedes utilizar `py -3`. Cada lote tiene su propia carpeta en `resultados/lotes/`. Consulta `estado.csv` para verificar la cobertura y `comparacion.csv` para analizar las parejas válidas. `--prueba` hace una comprobación corta sin valor experimental.
+
+La diferencia de factura se calcula con el mismo escenario y semilla frente a `SIN_MERCADO`. Interprétala junto con el cambio de carga final. El margen P2P mide el diferencial de tarifas sobre los intercambios. Los pagos internos se cancelan al sumar la factura del edificio. Consulta el [protocolo y los límites del modelo](mercado_energetico/README.md).
 
 ## Organización del código
 

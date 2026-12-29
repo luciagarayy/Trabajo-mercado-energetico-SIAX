@@ -49,7 +49,7 @@ public class GeneradorEscenario {
         out.println(" * FICHERO GENERADO AUTOMATICAMENTE por comunidad.GeneradorEscenario");
         out.println(" * Editar escenario.properties en lugar de tocar este archivo a mano.");
         out.println(" * Experimento: " + ConfigSimulacion.ID_EXPERIMENTO);
-        out.println(" * Baterias: " + numConBateria + " de " + n + " | Reserva de venta: "
+        out.println(" * Baterias: " + numConBateria + " de " + n + " | Reserva " + ConfigSimulacion.POLITICA_RESERVA + " de base "
                 + ConfigSimulacion.RESERVA_BATERIA_PCT + "% | SoC inicial: " + ConfigSimulacion.SOC_INICIAL_PCT + "%");
         out.println(" * Mecanismo: " + ConfigSimulacion.MECANISMO_ACTIVO
                 + " | Viviendas: " + n
@@ -190,7 +190,7 @@ public class GeneradorEscenario {
             restos[mayor] = -1;
         }
         System.out.println("[GENERADOR] Perfiles A/B/C/D " + Arrays.toString(cupos)
-                + ", reserva efectiva " + ConfigSimulacion.RESERVA_BATERIA_PCT + "%");
+                + ", reserva " + ConfigSimulacion.POLITICA_RESERVA + " de base " + ConfigSimulacion.RESERVA_BATERIA_PCT + "%");
         String[] bolsa = new String[n];
         int idx = 0;
         for (int i = 0; i < cupos.length; i++) {

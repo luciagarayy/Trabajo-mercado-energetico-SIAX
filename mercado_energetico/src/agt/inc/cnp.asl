@@ -11,7 +11,8 @@
     <-  .abolish(propuesta_cnp(_, _, _, _));
         .abolish(sin_oferta_cnp(_, _));
         if (Dem >= MinKwh - 0.0000001) {
-            obtenerVendedoresConEnergia(Vends, _Cants)[artifact_id(ArtMercado)];
+            obtenerVendedoresConEnergia(Todos, _Cants)[artifact_id(ArtMercado)];
+            .findall(I, (.member(I, Todos) & not consultado_cnp(T, I)), Vends);
             .length(Vends, NumVends);
             if (NumVends > 0) {
                 obtenerPrecios(PVenta, PCompra)[artifact_id(ArtRed)];
@@ -21,9 +22,9 @@
                 registrarDetalleLog(MsgLog)[artifact_id(ArtMetricas)];
 
                 !enviar_cfp_lista(T, Id, Dem, Vends);
-                MaxPasos = (BaseMs + (PorVendMs * NumVends)) div 10;
-                !esperar_respuestas_cnp(T, NumVends, 0, MaxPasos);
-                .findall(p(IdV, Disp, P), propuesta_cnp(T, IdV, Disp, P), ListaProp);
+                Plazo = BaseMs + (PorVendMs * NumVends);
+                .wait(respuestas_recibidas(T, Vends), Plazo, _);
+                .findall(p(IdV, Disp, P), (.member(IdV, Vends) & propuesta_cnp(T, IdV, Disp, P)), ListaProp);
                 !adjudicar_multi_cnp(T, Id, PMax, 1, ListaProp);
             };
         }.
@@ -31,20 +32,18 @@
 +!enviar_cfp_lista(_T, _IdC, _Dem, []).
 +!enviar_cfp_lista(T, IdC, Dem, [IdV | Resto])
     :   IdV \== IdC
-    <-  .concat("vivienda_", IdV, StrV);
+    <-  +consultado_cnp(T, IdV);
+        .concat("vivienda_", IdV, StrV);
         .term2string(AgV, StrV);
         !enviar_acl(AgV, tell, cfp_cnp(T, IdC, Dem));
         !enviar_cfp_lista(T, IdC, Dem, Resto).
 +!enviar_cfp_lista(T, IdC, Dem, [_ | Resto])
     <-  !enviar_cfp_lista(T, IdC, Dem, Resto).
 
-+!esperar_respuestas_cnp(T, NumVends, Int, MaxPasos)
-    <-  .count(propuesta_cnp(T, _, _, _), NProp);
-        .count(sin_oferta_cnp(T, _), NSin);
-        if (NProp + NSin < NumVends & Int < MaxPasos) {
-            .wait(10);
-            !esperar_respuestas_cnp(T, NumVends, Int + 1, MaxPasos);
-        }.
+// Incluye respuestas recibidas antes de iniciar la espera y solo de este grupo.
+respuestas_recibidas(T, Vends) :-
+    .findall(I, (.member(I, Vends) & not propuesta_cnp(T, I, _, _) & not sin_oferta_cnp(T, I)), Faltan)
+    & .empty(Faltan).
 
 // Respuesta del vendedor a un CFP (ignora si esta en prueba de timeout)
 +cfp_cnp(T, IdC, _Dem)[source(_AgC)]
@@ -52,7 +51,7 @@
     <-  -cfp_cnp(T, IdC, _).
 
 +cfp_cnp(T, IdC, _Dem)[source(AgC)]
-    :   fase("FASE_3_INTERCAMBIO") & intervalo(T) &
+    :   balance_actual(T, _) & intervalo(T) &
         id_vivienda(IdV) & min_kwh(MinKwh) &
         art_mercado(ArtMercado) & art_red(ArtRed)
     <-  -cfp_cnp(T, IdC, _);

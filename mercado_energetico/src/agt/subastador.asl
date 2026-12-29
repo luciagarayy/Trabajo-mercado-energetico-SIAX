@@ -31,6 +31,9 @@
         obtenerConfigGeneral(_TotalT, _Mec, _N, MinKwh, _ResBat, _VPP)[artifact_id(ArtReloj)];
         +min_kwh(MinKwh);
 
+        !vincular_esquema;
+        !asumir(m_casacion);
+        confirmarSubastador[artifact_id(ArtReloj)];
         .print("[SUBASTADOR] Listo para casacion periodica (min_kwh=", MinKwh, ").").
 
 +!ejecutar_casacion(T, R, Modalidad)

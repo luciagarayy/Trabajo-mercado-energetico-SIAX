@@ -8,10 +8,10 @@
     :   id_vivienda(Id) & bil_max_parejas(MaxPar) &
         art_red(ArtRed) & art_mercado(ArtMercado)
     <-  .abolish(bil_resp(_, _, _, _));
-        .abolish(intentado_bil(_, _));
+        .count(intentado_bil(T, _), Intentadas);
         obtenerPrecios(PVenta, PCompra)[artifact_id(ArtRed)];
         !calcular_oferta_compra(PVenta, PCompra, PMaxC);
-        !bucle_parejas_bilateral(T, Id, PVenta, PCompra, PMaxC, 1, MaxPar).
+        !bucle_parejas_bilateral(T, Id, PVenta, PCompra, PMaxC, Intentadas + 1, MaxPar).
 
 +!bucle_parejas_bilateral(_T, _IdC, _PVenta, _PCompra, _PMaxC, Intento, MaxPar)
     :   Intento > MaxPar <- true.
@@ -65,8 +65,8 @@
         -bil_resp(T, Ronda, IdV, _);
         !enviar_acl(AgV, tell, bil_oferta(T, Ronda, IdC, Dem, PC, RCPrev));
 
-        .wait({ +bil_resp(T, Ronda, IdV, Resp) }, TO, _);
-        if (.ground(Resp)) {
+        .wait(bil_resp(T, Ronda, IdV, _)[source(AgV)], TO, _);
+        if (bil_resp(T, Ronda, IdV, Resp)[source(AgV)]) {
             !procesar_resp_zeuthen(T, Ronda, IdC, IdV, Dem, PC, PVenta, PCompra, PMaxC, Seq, Resp);
         } else {
             .concat("[TIMEOUT BILATERAL] t=", T + 1, " vivienda_", IdV, " no respondio a vivienda_", IdC, MsgTO);
@@ -137,7 +137,7 @@
     <-  -bil_oferta(T, Ronda, IdC, _, _, _).
 
 +bil_oferta(T, Ronda, IdC, _Dem, PC, RCPrev)[source(AgC)]
-    :   fase("FASE_3_INTERCAMBIO") & intervalo(T) &
+    :   balance_actual(T, _) & intervalo(T) &
         id_vivienda(IdV) & min_kwh(MinKwh) & bil_paso_eur(Paso) &
         art_mercado(ArtMercado) & art_red(ArtRed)
     <-  -bil_oferta(T, Ronda, IdC, _, _, _);

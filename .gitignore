@@ -10,3 +10,8 @@ comunidad_energetica.jcm
 **/log/simulacion_*.log
 **/resultados/metricas_*.csv
 **/resultados/resumen_comparativo.csv
+**/resultados/resumen_excluidas.csv
+**/resultados/resumen_comparativo_anterior_*.csv
+**/resultados/resumen_excluidas_anterior_*.csv
+**/resultados/lotes/
+__pycache__/

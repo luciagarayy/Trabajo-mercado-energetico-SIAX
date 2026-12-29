@@ -43,6 +43,11 @@ public final class ConfigSimulacion {
     public static final int VIVIENDAS_POR_PLANTA;
     public static final int NUM_PLANTAS;
     public static final int TOTAL_INTERVALOS;
+    public static final double FACTOR_DEMANDA;
+    public static final int DESFASE_MAX_INTERVALOS;
+    public static final int ADMISION_MS;
+    public static final int TRABAJO_MS;
+    public static final int VENTANA_RONDA_MS;
 
     // 2. Precios fijos de la red (EUR/kWh)
     public static final double PRECIO_RED_VENTA_EUR;
@@ -60,6 +65,7 @@ public final class ConfigSimulacion {
     public static final double[] CAPACIDADES_BATERIA_KWH = { 5.0, 10.0, 15.0 };
     public static final double RENDIMIENTO_BATERIA_ETA = 0.90;
     public static final int RESERVA_BATERIA_PCT;
+    public static final String POLITICA_RESERVA;
     public static final int RESERVA_MINIMA_PCT = 20; // suelo de seguridad que aplica Bateria.java
     public static final int SOC_INICIAL_PCT;
 
@@ -136,6 +142,11 @@ public final class ConfigSimulacion {
         SEMILLA_ALEATORIA = leerLong(p, "semilla", "semilla_aleatoria", 42L);
         NUM_VIVIENDAS = leerIntEnRango(p, "numViviendas", "num_viviendas", 12, 2, Integer.MAX_VALUE);
         int vpp = leerIntEnRango(p, "viviendasPorPlanta", "viviendas_por_planta", 5, 1, Integer.MAX_VALUE);
+        FACTOR_DEMANDA = leerDouble(p, "factorDemanda", "factor_demanda", 1.0);
+        if (FACTOR_DEMANDA <= 0 || FACTOR_DEMANDA > 10) {
+            abortar("factor_demanda debe ser mayor que 0 y como maximo 10");
+        }
+        DESFASE_MAX_INTERVALOS = leerIntEnRango(p, "desfaseMaxIntervalos", "desfase_max_intervalos", 2, 0, 48);
         VIVIENDAS_POR_PLANTA = vpp;
         NUM_PLANTAS = 1 + (NUM_VIVIENDAS - 1) / VIVIENDAS_POR_PLANTA;
         TOTAL_INTERVALOS = leerIntEnRango(p, "totalIntervalos", "total_intervalos", 96, 1, Integer.MAX_VALUE);
@@ -147,6 +158,8 @@ public final class ConfigSimulacion {
         CLIMA_SIMULACION = leerOpcion(p, "clima", "clima_simulacion", "VARIABLE", CLIMAS_VALIDOS);
 
         PORCENTAJE_BATERIAS = leerIntEnRango(p, "porcentajeBaterias", "porcentaje_baterias", 65, 0, 100);
+        POLITICA_RESERVA = leerOpcion(p, "politicaReserva", "politica_reserva", "FIJA",
+                Arrays.asList("FIJA", "HORARIA", "PREVISION"));
         int reserva = leerIntEnRango(p, "reservaBatPct", "reserva_bateria_pct", 50, 0, 100);
         RESERVA_BATERIA_PCT = Math.max(RESERVA_MINIMA_PCT, reserva);
         if (reserva < RESERVA_MINIMA_PCT) {
@@ -215,6 +228,9 @@ public final class ConfigSimulacion {
         VIVIENDA_TIMEOUT = leerInt(p, "viviendaTimeout", "vivienda_timeout", 3);
         INTERVALO_TIMEOUT = leerInt(p, "intervaloTimeout", "intervalo_timeout", 35);
 
+        ADMISION_MS = leerIntEnRango(p, "admisionMs", "admision_ms", 10000, 1, Integer.MAX_VALUE - 1);
+        TRABAJO_MS = leerIntEnRango(p, "trabajoMs", "trabajo_ms", 30000, ADMISION_MS + 1, Integer.MAX_VALUE);
+        VENTANA_RONDA_MS = leerIntEnRango(p, "ventanaRondaMs", "ventana_ronda_ms", 40, 0, TRABAJO_MS - 1);
         validarEscenario();
         String sufijo = ID_EXPERIMENTO + "_" + MECANISMO_ACTIVO.toLowerCase(Locale.ROOT)
                 + "_n" + NUM_VIVIENDAS + "_s" + SEMILLA_ALEATORIA;
@@ -386,6 +402,25 @@ public final class ConfigSimulacion {
             return valJvm.trim();
         }
         return p.getProperty(claveArchivo, defecto).trim();
+    }
+
+    /** Umbral de venta. El periodo 0 empieza a las 00:00 y cada dia tiene 96 cuartos. */
+    public static int reservaVentaPct(int t) {
+        int base = RESERVA_BATERIA_PCT;
+        if ("FIJA".equals(POLITICA_RESERVA) || base == 100) return base;
+        if (t < 0) return 100;
+        int hora = (t % 96) / 4;
+        if (hora < 7 || hora >= 18) return 100;
+        if (hora < 11) return Math.max(RESERVA_MINIMA_PCT, base - 20);
+        if (hora < 15) return base;
+        return Math.min(100, base + 20);
+    }
+
+    /** Desde las 11, proteger tambien la noche tipica que calcula cada hogar. */
+    public static int reservaPersonalPct(int t, int nochePct) {
+        int base = reservaVentaPct(t);
+        if (!"PREVISION".equals(POLITICA_RESERVA) || t < 0 || t % 96 < 44) return base;
+        return Math.max(base, Math.min(100, nochePct));
     }
 
     private static String leerOpcion(Properties p, String propJvm, String claveArchivo, String defecto,

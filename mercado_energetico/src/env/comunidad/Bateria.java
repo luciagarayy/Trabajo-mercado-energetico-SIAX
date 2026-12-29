@@ -17,6 +17,7 @@ import java.util.Map;
  */
 public class Bateria extends Artifact {
 
+    private final Map<Integer, Integer> nochePct = new HashMap<>();
     private final Map<Integer, Boolean> tieneBateria = new HashMap<Integer, Boolean>();
     private final Map<Integer, Double> capacidadKwh = new HashMap<Integer, Double>();
     private final Map<Integer, Double> socKwh = new HashMap<Integer, Double>();
@@ -31,8 +32,14 @@ public class Bateria extends Artifact {
     }
 
     @OPERATION
-    public void registrarBateria(int idVivienda, boolean tiene, double capacidadMaxKwh,
+    public void registrarBateria(int idVivienda, boolean tiene, double capacidadMaxKwh, int reservaNoche,
                                  OpFeedbackParam<Double> socInicialOut) {
+        if (!esTitular(idVivienda) || tieneBateria.containsKey(idVivienda)
+                || reservaNoche < 0 || reservaNoche > 100) {
+            failed("alta de bateria no valida o duplicada");
+            return;
+        }
+        nochePct.put(idVivienda, reservaNoche);
         tieneBateria.put(idVivienda, tiene);
         if (tiene && capacidadMaxKwh > ConfigSimulacion.EPS_KWH) {
             double cap = ConfigSimulacion.redondearKwh(capacidadMaxKwh);
@@ -80,31 +87,11 @@ public class Bateria extends Artifact {
         }
 
         double cap = capacidadKwh.get(idVivienda);
-        BigDecimal capBD = BigDecimal.valueOf(cap);
         BigDecimal socBD = BigDecimal.valueOf(soc);
-        BigDecimal espacioLibre = ConfigSimulacion.redondearKwhBD(capBD.subtract(socBD));
-        if (espacioLibre.signum() <= 0) {
-            energiaCargadaOut.set(0.0);
-            nuevoSocOut.set(soc);
-            return;
-        }
-
-        BigDecimal eta = BigDecimal.valueOf(ConfigSimulacion.RENDIMIENTO_BATERIA_ETA);
-        BigDecimal dispBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(energiaDisponibleKwh));
-        BigDecimal maxEntradaBruta = espacioLibre.divide(eta, ConfigSimulacion.ESCALA_KWH, RoundingMode.UP);
-        BigDecimal qcBD = dispBD.min(maxEntradaBruta);
-
-        // Guardado neto truncado DOWN para respetar siempre el limite de rendimiento eta = 0.90
-        BigDecimal guardadoBD = qcBD.multiply(eta).setScale(ConfigSimulacion.ESCALA_KWH, RoundingMode.DOWN);
-        if (guardadoBD.signum() <= 0) {
-            energiaCargadaOut.set(0.0);
-            nuevoSocOut.set(soc);
-            return;
-        }
-        if (guardadoBD.compareTo(espacioLibre) > 0) {
-            guardadoBD = espacioLibre;
-        }
-
+        BigDecimal capBD = BigDecimal.valueOf(cap);
+        Carga operacion = simularCarga(capBD, socBD, BigDecimal.valueOf(energiaDisponibleKwh));
+        BigDecimal qcBD = operacion.entrada();
+        BigDecimal guardadoBD = operacion.guardado();
         double nuevoSoc = ConfigSimulacion.redondearKwhBD(socBD.add(guardadoBD)).min(capBD).doubleValue();
         socKwh.put(idVivienda, nuevoSoc);
         // Lo que entra y no queda almacenado es perdida por el rendimiento de carga
@@ -112,6 +99,19 @@ public class Bateria extends Artifact {
 
         energiaCargadaOut.set(qcBD.doubleValue());
         nuevoSocOut.set(nuevoSoc);
+    }
+
+    // Función pura compartida con la referencia sin mercado. El estado real solo lo modifica cargar().
+    record Carga(BigDecimal entrada, BigDecimal guardado) {}
+
+    static Carga simularCarga(BigDecimal cap, BigDecimal soc, BigDecimal disponible) {
+        BigDecimal libre = ConfigSimulacion.redondearKwhBD(cap.subtract(soc));
+        BigDecimal eta = BigDecimal.valueOf(ConfigSimulacion.RENDIMIENTO_BATERIA_ETA);
+        int escala = ConfigSimulacion.ESCALA_KWH;
+        if (libre.signum() <= 0 || disponible.signum() <= 0) return new Carga(BigDecimal.ZERO, BigDecimal.ZERO);
+        BigDecimal q = ConfigSimulacion.redondearKwhBD(disponible).min(libre.divide(eta, escala, RoundingMode.UP));
+        BigDecimal guardado = q.multiply(eta).setScale(escala, RoundingMode.DOWN).min(libre);
+        return guardado.signum() > 0 ? new Carga(q, guardado) : new Carga(BigDecimal.ZERO, BigDecimal.ZERO);
     }
 
     /**
@@ -149,13 +149,21 @@ public class Bateria extends Artifact {
         nuevoSocOut.set(nuevoSoc);
     }
 
-    /**
-     * Calcula cuanta energia almacenada puede ofrecer el titular al mercado:
-     * solo lo que supere la reserva configurada (nunca por debajo del 20%).
-     *
-     * MEJORA FUTURA: estimar la reserva según el consumo medio reciente (consumo medio por periodo ×
-     * periodos que quedan hasta las 7:00) en lugar del 50% fijo.
-     */
+    private int periodoReserva = -1;
+
+    /** Antes de la apertura. Nadie puede rebajar el umbral entre oferta y entrega. */
+    @OPERATION
+    public void fijarReservaPeriodo(int t, OpFeedbackParam<Integer> pct) {
+        if (!"gestor_comunidad".equals(getOpUserName()) || t != periodoReserva + 1
+                || t >= ConfigSimulacion.TOTAL_INTERVALOS) {
+            failed("cambio de reserva no autorizado o fuera de secuencia");
+            return;
+        }
+        periodoReserva = t;
+        pct.set(ConfigSimulacion.reservaVentaPct(t));
+    }
+
+    /** El umbral limita las ventas, nunca el autoconsumo. */
     @OPERATION
     public void consultarExcedenteOfertable(int idVivienda, OpFeedbackParam<Double> ofertableOut) {
         if (!esTitular(idVivienda)) {
@@ -168,17 +176,22 @@ public class Bateria extends Artifact {
             return;
         }
 
+        ofertableOut.set(disponibleParaVenta(idVivienda));
+    }
+
+    private double disponibleParaVenta(int idVivienda) {
         BigDecimal capBD = BigDecimal.valueOf(capacidadKwh.get(idVivienda));
         BigDecimal socBD = BigDecimal.valueOf(socKwh.get(idVivienda));
-        int reservaPct = Math.max(ConfigSimulacion.RESERVA_MINIMA_PCT, ConfigSimulacion.RESERVA_BATERIA_PCT);
-        BigDecimal reservaBD = capBD.multiply(BigDecimal.valueOf(reservaPct))
+        int umbral = periodoReserva < 0 ? 100 :
+                ConfigSimulacion.reservaPersonalPct(periodoReserva, nochePct.get(idVivienda));
+        BigDecimal reservaBD = capBD.multiply(BigDecimal.valueOf(umbral))
                 .divide(BigDecimal.valueOf(100), ConfigSimulacion.ESCALA_KWH, RoundingMode.UP);
 
         BigDecimal ofertableBD = ConfigSimulacion.redondearKwhBD(socBD.subtract(reservaBD));
         if (ofertableBD.signum() < 0) {
             ofertableBD = BigDecimal.ZERO;
         }
-        ofertableOut.set(ofertableBD.doubleValue());
+        return ofertableBD.doubleValue();
     }
 
     /**
@@ -220,9 +233,9 @@ public class Bateria extends Artifact {
             nuevoSocOut.set(socActual);
             return;
         }
-        if (socActual + ConfigSimulacion.EPS_KWH < qvKwh) {
+        if (disponibleParaVenta(idVivienda) + ConfigSimulacion.EPS_KWH < qvKwh) {
             exitoOut.set(false);
-            motivoOut.set("SOC_INSUFICIENTE");
+            motivoOut.set("RESERVA_PROTEGIDA");
             nuevoSocOut.set(socActual);
             return;
         }

@@ -14,6 +14,32 @@
 +!obtener_wsp_entorno(WspId)
     <-  joinWorkspace("/main/entorno_comunidad", WspId).
 
+// El alta en el grupo y la autorizacion del esquema son eventos distintos.
+// Cada agente espera solo sus propios perceptos. El limite evita quedar colgado.
+rol_propio(Yo) :- play(Yo, _, comunidad_grp).
+rol_propio(Yo) :- comunidad_org::play(Yo, _, comunidad_grp).
+
+habilitada(Yo,M) :- permission(Yo, responsible(comunidad_grp,esquema_15m), committed(Yo,M,esquema_15m), _).
+habilitada(Yo,M) :- obligation(Yo, responsible(comunidad_grp,esquema_15m), committed(Yo,M,esquema_15m), _).
+
++!vincular_esquema
+    <-  .my_name(Yo);
+        .wait(rol_propio(Yo), 60000);
+        ?rol_propio(Yo);
+        ?joined_organizacion(W);
+        lookupArtifact("esquema_15m", E)[wid(W)];
+        +mi_esquema(E).
+
+joined_organizacion(W) :- joined(N, W) & .term2string(N, S) & .substring("comunidad_org", S).
+
++!asumir(M) : mi_esquema(E) & art_metricas(A)
+    <-  .my_name(Yo);
+        .wait(habilitada(Yo,M), 60000);
+        ?habilitada(Yo,M);
+        commitMission(M)[artifact_id(E)];
+        .concat("[MOISE] ", Yo, " compromiso ", M, Msg);
+        registrarDetalleLog(Msg)[artifact_id(A)].
+
 +!enviar_acl(Destino, Perf, Contenido)
     :   art_metricas(ArtMetricas)
     <-  .term2string(Contenido, Texto);
@@ -24,7 +50,7 @@
         registrarDetalleLog(Linea)[artifact_id(ArtMetricas)];
         .send(Destino, Perf, Contenido).
 
-// Flujo atomico de entrega fisica:
+// Entrega con reserva y compensacion de fallos previstos entre artefactos:
 // validar precio -> reservar -> prueba control averia -> permutador -> bateria -> confirmar/revertir
 +!ejecutar_entrega_fisica(T, IdAcuerdo, IdV, IdC, QSol, PrecioEur, QFinal, Exito, MotivoFinal)
     :   art_reloj(ArtReloj) & art_mercado(ArtMercado) & art_red(ArtRed) &

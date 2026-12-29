@@ -181,6 +181,12 @@ body.enPlano header .wrap{min-height:60px}
 #state{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #sumHead .filters{max-width:100%}
 @media(max-width:700px){#balance{grid-template-columns:1fr 1fr;padding:12px}#sumHead small{display:block;margin-top:3px}#balance strong{font-size:18px}}
+#compare{display:flex;align-items:center;gap:12px 26px;flex-wrap:wrap;margin-top:14px;padding:14px 20px;border:1px solid #d5e6db;border-radius:13px;background:#fff;color:#375e54;font-size:13px}
+#compare strong{display:block;color:#093e35;letter-spacing:-.02em;font-size:19px}
+#compare p{margin:0;flex:1 1 270px;line-height:1.55}
+#classic{color:#145c50;font-size:12px;text-underline-offset:3px}
+#compare[hidden],#classic[hidden]{display:none}
+@media(max-width:620px){#classic{font-size:11px}#compare{padding:12px;gap:8px 18px}}
 </style>
 </head>
 <body>
@@ -192,7 +198,7 @@ body.enPlano header .wrap{min-height:60px}
   <button id="tabSummary" aria-pressed="true" aria-controls="summary">Resumen</button>
   <button id="tabMap" aria-pressed="false" aria-controls="board">Edificio <span id="count"></span></button>
  </div>
- <nav><div class="tag" role="status" id="link">Conectando</div><button id="help" aria-label="Cómo leer el visor">ⓘ <span>Cómo leer los datos</span></button></nav>
+ <nav><a id="classic" href="/clasico" target="_blank" rel="noopener">Clásico</a><div class="tag" role="status" id="link">Conectando</div><button id="help" aria-label="Cómo leer el visor">ⓘ <span>Cómo leer los datos</span></button></nav>
 </div></header>
 <main class="wrap">
  <div class="row top">
@@ -240,6 +246,7 @@ body.enPlano header .wrap{min-height:60px}
  </div>
  <div id="balance" hidden></div>
  <div id="stats"></div>
+ <section id="compare" aria-label="Comparación con el mismo escenario sin mercado" hidden></section>
  <div class="layout">
   <section class="box">
    <div class="row head"><div><h2 id="chartTitle">Energía por periodo</h2><p class="sub" id="scope"></p></div>
@@ -274,8 +281,11 @@ body.enPlano header .wrap{min-height:60px}
 </main>
 <dialog id="guide">
  <div class="row"><h2>Cómo leer los datos</h2><button id="dismiss">Cerrar</button></div>
+ <p><b>Umbral de venta.</b> Limita lo que se ofrece a otros vecinos. El consumo propio puede dejar la batería por debajo. En HORARIA se protege más al anochecer. PREVISION añade desde las 11 h la necesidad nocturna típica del hogar.</p>
+ <p><b>Valor de la carga.</b> La sensibilidad suma al ahorro en factura la diferencia de energía almacenada multiplicada por la tarifa de compra. Supone que cada kWh conservado evita una compra futura. La cifra depende de esa hipótesis.</p>
  <p><b>¿Quién puede vender?</b> Una vivienda solo ofrece energía de la batería por encima de la reserva. El excedente solar que no cabe se vierte a la red. Una vivienda sin batería puede comprar para su consumo.</p>
  <p><b>¿Por qué puede no haber acuerdos?</b> Se necesitan oferta, demanda y precios compatibles. También influyen el mínimo, el cupo y los límites físicos. El máximo casable es una cota energética previa a comprobar los precios.</p>
+ <p><b>Ahorro en factura.</b> Al completar una ejecución válida se compara con el mismo consumo, generación, baterías iniciales y tarifas sin intercambios. Un valor negativo indica sobrecoste. La carga final se compara por separado.</p>
  <p><b>Margen P2P.</b> Suma lo que gana cada parte frente a comprar o verter la cantidad intercambiada a las tarifas externas. Para medir el ahorro neto, compara el coste con otra ejecución equivalente sin mercado y revisa la carga inicial y final.</p>
  <p><b>Tiempo y unidades.</b> Cada periodo equivale a 15 minutos. La pausa se aplica al cierre. Durante el periodo hay datos provisionales. El coste neto y el intercambio se acumulan desde el inicio.</p>
  <p><b>Edificio.</b> Cada casa es un agente vivienda. El contorno marca la ficha seleccionada. El símbolo de aviso prevalece sobre la capa de color. La barra de carga indica el nivel actual. Los rangos solares están expresados en kWh por 15 minutos. El rojo identifica incidencias, incluso en la vista por perfiles.</p>
@@ -340,9 +350,22 @@ function resumen(d){
  mostrarDia(d);
  const suma=k=>d.viviendas.reduce((s,v)=>s+v[k],0);
  const a=d.dia, cap=suma('capBatKwh'), soc=a?totalCampo(a,'socKwh'):suma('socKwh');
+ $('classic').hidden=grabacion();
+ const comparar=Number.isFinite(d.ahorroVsSinMercado)&&Number.isFinite(d.cargaSinMercado)&&Number.isFinite(d.costeSinMercado);
+ $('compare').hidden=!comparar;
+ if(comparar){
+  const delta=Math.round((soc-d.cargaSinMercado)*10000)/10000;
+  const nota=delta<0?'El mercado termina con menos energía almacenada. Parte del ahorro puede ser temporal.':delta>0?'El mercado deja más energía disponible para el día siguiente.':'Ambos casos terminan con la misma carga total.';
+  const ajuste=d.ahorroVsSinMercado+delta*d.tarifaCompra;
+  const valor=Number.isFinite(ajuste)?'<div>Sensibilidad a '+fmt(d.tarifaCompra,5)+' €/kWh<strong>'+fmt(Math.abs(ajuste)<0.000005?0:ajuste,5)+' €</strong></div>':'';
+  html('compare','<div>Coste sin mercado<strong>'+fmt(d.costeSinMercado,5)+' €</strong></div>'+
+   '<div>Ahorro en factura<strong>'+fmt(d.ahorroVsSinMercado,5)+' €</strong></div>'+
+   '<div>Diferencia de carga final<strong>'+fmt(delta)+' kWh</strong></div>'+
+   valor+'<p>'+nota+(valor?' La sensibilidad valora la carga restante al precio de compra.':'')+'</p>');
+ }
  txt('count',String(d.numViviendas));
  txt('title',nombres[d.mecanismo]||d.mecanismo);
- txt('subtitle',[d.numViviendas+' viviendas',d.numPlantas+' plantas','Semilla '+d.semilla,d.idExperimento&&'Experimento '+d.idExperimento].filter(Boolean).join('   ·   '));
+ txt('subtitle',[d.numViviendas+' viviendas',d.numPlantas+' plantas','Semilla '+d.semilla,d.idExperimento&&'Experimento '+d.idExperimento,d.politicaReserva&&'Reserva '+d.politicaReserva].filter(Boolean).join('   ·   '));
  txt('hour',d.intervalo<0?'Inicio':(d.terminada?'Último intervalo · ':'')+hora(d.intervalo)+' – '+hora(d.intervalo+1));
  txt('period','Periodo '+Math.max(0,d.intervalo+1)+' de '+d.totalIntervalos);
  txt('phase',etiquetaFase(d)+(periodoCerrado(d)?'':' · Datos provisionales'));
@@ -400,10 +423,10 @@ function detalle(){
  if(v.acum)html('state','<span class="pill '+color+'">'+label+'</span><span class="sub">'+num(Math.abs(neto(v)))+' netos con la red</span>'+(incidente(v)?'<span class="pill bad">'+esc(mensaje(v))+' · ahora</span>':''));
  else html('state','<span class="pill '+color+'">'+esc(label)+'</span><span class="sub">Saldo local '+(esperaLocal(dato)?'…':num(v.balKwh))+'</span>');
  if(v.tieneBat&&v.capBatKwh>0){
-  const pct=100*v.socKwh/v.capBatKwh, r=dato.reservaPct;
+  const pct=100*v.socKwh/v.capBatKwh, r=v.umbralVentaPct??dato.reservaPct;
   html('battery','<div class="row"><strong>Batería'+(v.acum?' al cierre':'')+'</strong><strong>'+fmt(pct,1)+' %</strong></div>'+
    '<div class="track"><i style="width:'+pct+'%"></i>'+(r!=null?'<em style="left:'+r+'%"></em>':'')+'</div>'+
-   '<div class="row sub"><span>'+fmt(v.socKwh)+' de '+num(v.capBatKwh,1)+'</span>'+(r!=null?'<span>Reserva '+r+' %</span>':'')+'</div>');
+   '<div class="row sub"><span>'+fmt(v.socKwh)+' de '+num(v.capBatKwh,1)+'</span>'+(r!=null?'<span>Umbral de venta '+r+' %</span>':'')+'</div>');
  }else html('battery','<h3>Sin batería</h3><div class="sub">Puede comprar si tiene déficit. Su excedente se vierte a la red.</div>');
  const magnitudes=v.acum?[['Solar · total',v.genKwh],['Consumo · total',v.demKwh],['Compra a la red',v.compraRed],['Vertido a la red',v.vertido]]:[['Solar · periodo',v.genKwh],['Consumo · periodo',v.demKwh]];
  html('metrics',[...magnitudes,['Compras P2P · total',v.p2pEntraKwh],['Ventas P2P · total',v.p2pSaleKwh]].map(([l,x])=>'<div><span>'+l+'</span>'+(l.includes('periodo')&&esperaLocal(dato)?'…':num(x))+'</div>').join(''));
@@ -736,7 +759,8 @@ function ficha(d,v){
   s+=ico('bateria',25,192,23,suave)+letra(58,210,d.redAcum?'Batería al cierre':'Batería',18,blanco,600)+letra(418,211,fmt(pct*100,1)+' %',21,blanco,600,'end')
    +rect(25,226,392,10,5,'#386762')+rect(25,226,392*pct,10,5,v.batAveriada?'#ffbaa2':menta)
    +letra(25,260,fmt(v.socKwh)+' de '+num(v.capBatKwh,1),16,suave);
-  if(Number.isFinite(d.reservaPct))s+=rect(24+392*d.reservaPct/100,222,2,18,1,blanco)+letra(418,260,'Reserva '+d.reservaPct+' %',15,suave,500,'end');
+  const umbral=v.umbralVentaPct??d.reservaPct;
+  if(Number.isFinite(umbral))s+=rect(24+392*umbral/100,222,2,18,1,blanco)+letra(418,260,'Umbral de venta '+umbral+' %',15,suave,500,'end');
  }else{
   s+=letra(25,210,v.planta?'Sin batería':'Esperando el alta',19,blanco,600);
   if(v.planta)s+=letra(25,238,'Puede comprar para cubrir su consumo.',16,suave)+letra(25,260,'El excedente se vierte a la red.',16,suave);
@@ -911,6 +935,7 @@ async function actualizar(){
  clearTimeout(timer);
  if(terminar||ocupado)return;
  const solicitud=++generacion;
+ let finalRecibido=false;
  try{
   const res=await fetch('/estado',{cache:'no-store',signal:AbortSignal.timeout(4500)});
   if(!res.ok)throw Error(res.status);
@@ -919,13 +944,14 @@ async function actualizar(){
   if($('link').classList.contains('offline'))observados=[];
   $('link').classList.remove('offline');refrescar(d);
   txt('link',d.terminada?'Finalizada':'Conectado');
+  finalRecibido=d.terminada===true;
  }catch(e){
   if(solicitud!==generacion)return;
   txt('link','Sin conexión');$('link').classList.add('offline');
   $('pause').disabled=$('speed').disabled=$('step').disabled=$('snapshot').disabled=true;
   aviso(location.protocol==='file:'?'Abre el visor desde la dirección que aparece en la consola de JaCaMo.':'No se recibe el estado del simulador. Los datos visibles pueden estar desactualizados. Reintentando…');
  }finally{
-  if(!terminar&&solicitud===generacion)timer=setTimeout(actualizar,dato?.terminada?3000:600);
+  if(!terminar&&!finalRecibido&&solicitud===generacion)timer=setTimeout(actualizar,600);
  }
 }
 async function control(url){

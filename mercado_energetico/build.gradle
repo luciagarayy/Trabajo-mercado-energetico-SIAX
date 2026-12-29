@@ -32,13 +32,14 @@ def propsPermitidas = [
     'semilla',
     'numViviendas',
     'viviendasPorPlanta',
-    'totalIntervalos',
+    'totalIntervalos', 'factorDemanda', 'desfaseMaxIntervalos',
+    'admisionMs', 'trabajoMs', 'ventanaRondaMs',
     'precioRedVentaEur',
     'precioRedCompraEur',
     'panelesBasePorVivienda',
     'clima',
     'porcentajeBaterias',
-    'reservaBatPct',
+    'reservaBatPct', 'politicaReserva',
     'socInicialPct',
     'pctPerfilA',
     'pctPerfilB',
@@ -111,4 +112,22 @@ tasks.register('run', JavaExec) {
 
 tasks.named('clean') {
     delete 'bin', 'build', 'log'
+}
+
+// Una sola compilación para el lote. Cada escenario vive en su propia JVM.
+// El fichero de argumentos evita el límite de longitud del comando en Windows.
+tasks.register('prepararLote') {
+    group = 'JaCaMo'
+    description = 'Prepara las clases y bibliotecas de los experimentos'
+    dependsOn 'classes'
+    def runtime = sourceSets.main.runtimeClasspath
+    def destino = layout.buildDirectory.file('siax.args')
+    inputs.files(runtime)
+    outputs.file(destino)
+    doLast {
+        def f = destino.get().asFile
+        f.parentFile.mkdirs()
+        def cp = runtime.asPath.replace(File.separator, '/')
+        f.setText('-classpath\n"' + cp + '"\n', 'UTF-8')
+    }
 }

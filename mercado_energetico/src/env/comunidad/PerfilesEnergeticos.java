@@ -13,6 +13,7 @@ import cartago.OpFeedbackParam;
  */
 public class PerfilesEnergeticos extends Artifact {
 
+    private double[] nocheKwh;
     private double[][] demandaKwh;  // [idVivienda 1..N][intervalo 0..T-1]
     private String[] climaIntervalo;
     private int[] factorSolarPct;   // 0..100 % segun la hora del dia
@@ -21,6 +22,7 @@ public class PerfilesEnergeticos extends Artifact {
         int n = ConfigSimulacion.NUM_VIVIENDAS;
         int totalT = ConfigSimulacion.TOTAL_INTERVALOS;
 
+        nocheKwh = new double[n + 1];
         demandaKwh = new double[n + 1][totalT];
         climaIntervalo = new String[totalT];
         factorSolarPct = new int[totalT];
@@ -64,42 +66,70 @@ public class PerfilesEnergeticos extends Artifact {
         for (int i = 1; i <= n; i++) {
             int arquetipo = i % 4; // 0: familia, 1: teletrabajo, 2: nocturno, 3: moderado
             int escalaPct = 75 + rng.nextInt(56); // 75% .. 130%
-            int desfase = rng.nextInt(5) - 2;     // -2 .. +2 intervalos
+            int maxDesfase = ConfigSimulacion.DESFASE_MAX_INTERVALOS;
+            int desfase = rng.nextInt(2 * maxDesfase + 1) - maxDesfase;
+            nocheKwh[i] = consumoNoche(arquetipo, escalaPct, desfase);
 
             for (int t = 0; t < totalT; t++) {
                 int tMod = ((t + desfase) % 96 + 96) % 96;
-                int baseWh = 70; // consumo base standby (~0.28 kW)
-
-                if (arquetipo == 0) {
-                    // Familia estandar: picos manana, mediodia y noche
-                    if (tMod >= 28 && tMod <= 38) { baseWh += 240; }
-                    if (tMod >= 52 && tMod <= 60) { baseWh += 220; }
-                    if (tMod >= 74 && tMod <= 88) { baseWh += 420; }
-                } else if (arquetipo == 1) {
-                    // Teletrabajo: consumo fuerte al mediodia (compra durante horas de sol)
-                    if (tMod >= 36 && tMod <= 68) { baseWh += 260; }
-                    if (tMod >= 50 && tMod <= 60) { baseWh += 200; }
-                    if (tMod >= 76 && tMod <= 86) { baseWh += 250; }
-                } else if (arquetipo == 2) {
-                    // Perfil nocturno: casi vacio al mediodia (vende mucho) y pico fuerte de noche
-                    if (tMod >= 30 && tMod <= 36) { baseWh += 120; }
-                    if (tMod >= 72 && tMod <= 92) { baseWh += 480; }
-                } else {
-                    // Consumo moderado y repartido
-                    if (tMod >= 32 && tMod <= 84) { baseWh += 150; }
-                    if (tMod >= 76 && tMod <= 86) { baseWh += 220; }
-                }
+                int baseWh = demandaBaseWh(arquetipo, tMod);
 
                 // Ruido controlado (+/- 15%) convertido a kWh con 4 decimales
                 int ruidoPct = 85 + rng.nextInt(31);
                 double valorKwh = ConfigSimulacion.redondearKwh(
-                        ((long) baseWh * escalaPct * ruidoPct) / 10000000.0);
+                        java.math.BigDecimal.valueOf((long) baseWh * escalaPct * ruidoPct, 7)
+                                .multiply(java.math.BigDecimal.valueOf(ConfigSimulacion.FACTOR_DEMANDA)).doubleValue());
                 if (valorKwh < 0.03) {
                     valorKwh = 0.03;
                 }
                 demandaKwh[i][t] = valorKwh;
             }
         }
+    }
+
+    private static int demandaBaseWh(int arquetipo, int tMod) {
+        int baseWh = 70; // consumo base standby (~0.28 kW)
+
+        if (arquetipo == 0) {
+            // Familia estandar: picos manana, mediodia y noche
+            if (tMod >= 28 && tMod <= 38) { baseWh += 240; }
+            if (tMod >= 52 && tMod <= 60) { baseWh += 220; }
+            if (tMod >= 74 && tMod <= 88) { baseWh += 420; }
+        } else if (arquetipo == 1) {
+            // Teletrabajo: consumo fuerte al mediodia (compra durante horas de sol)
+            if (tMod >= 36 && tMod <= 68) { baseWh += 260; }
+            if (tMod >= 50 && tMod <= 60) { baseWh += 200; }
+            if (tMod >= 76 && tMod <= 86) { baseWh += 250; }
+        } else if (arquetipo == 2) {
+            // Perfil nocturno: casi vacio al mediodia (vende mucho) y pico fuerte de noche
+            if (tMod >= 30 && tMod <= 36) { baseWh += 120; }
+            if (tMod >= 72 && tMod <= 92) { baseWh += 480; }
+        } else {
+            // Consumo moderado y repartido
+            if (tMod >= 32 && tMod <= 84) { baseWh += 150; }
+            if (tMod >= 76 && tMod <= 86) { baseWh += 220; }
+        }
+        return baseWh;
+    }
+
+    // Horario y potencia habituales del propio hogar. Sin leer demanda realizada ni ruido futuro.
+    private static double consumoNoche(int arquetipo, int escalaPct, int desfase) {
+        double suma = 0;
+        for (int t = 18 * 4; t < (24 + 7) * 4; t++) {
+            int wh = demandaBaseWh(arquetipo, Math.floorMod(t + desfase, 96));
+            double kwh = wh * escalaPct * ConfigSimulacion.FACTOR_DEMANDA / 100000.0;
+            suma += Math.max(0.03, kwh);
+        }
+        return ConfigSimulacion.redondearKwh(suma);
+    }
+
+    @OPERATION
+    public void estimarReservaNocturna(int id, double capacidad, OpFeedbackParam<Integer> pct) {
+        if (id < 1 || id >= nocheKwh.length || !("vivienda_" + id).equals(getOpUserName())) {
+            failed("solo el titular puede estimar su reserva");
+            return;
+        }
+        pct.set(capacidad <= 0 ? 0 : (int) Math.min(100, Math.ceil(100 * nocheKwh[id] / capacidad)));
     }
 
     /**
