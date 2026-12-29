@@ -1,544 +1,974 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <title>Comunidad Energética - Visor del Edificio (v6)</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #f2f4f7;
-            color: #1f2937;
-            margin: 0;
-            padding: 16px;
-        }
-        h1 {
-            margin: 0 0 10px 0;
-            font-size: 20px;
-        }
-        .caja {
-            background: #ffffff;
-            border: 1px solid #d1d5db;
-            border-radius: 6px;
-            padding: 12px;
-            margin-bottom: 12px;
-        }
-        .resumen-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-            gap: 8px;
-        }
-        .dato-global {
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 4px;
-            padding: 8px;
-        }
-        .dato-global .etiqueta {
-            font-size: 11px;
-            color: #6b7280;
-            display: block;
-        }
-        .dato-global .valor {
-            font-size: 14px;
-            font-weight: bold;
-        }
-        .controles {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
-        }
-        button, select {
-            padding: 6px 12px;
-            font-size: 13px;
-            cursor: pointer;
-            border: 1px solid #9ca3af;
-            border-radius: 4px;
-            background: #ffffff;
-        }
-        button:hover {
-            background: #e5e7eb;
-        }
-        .btn-cerrar {
-            background: #fee2e2;
-            border-color: #ef4444;
-            color: #991b1b;
-            margin-left: auto;
-        }
-        .btn-cerrar:hover {
-            background: #fecaca;
-        }
-        .estado-ok {
-            color: #065f46;
-            font-weight: bold;
-        }
-        .estado-averia {
-            color: #b91c1c;
-            font-weight: bold;
-        }
-        .tejado, .planta-baja {
-            text-align: center;
-            padding: 8px;
-            border-radius: 4px;
-            font-weight: bold;
-            font-size: 13px;
-            margin-bottom: 8px;
-        }
-        .tejado {
-            background: #fef3c7;
-            border: 2px solid #f59e0b;
-        }
-        .planta-baja {
-            background: #e0f2fe;
-            border: 2px solid #0284c7;
-            margin-top: 8px;
-            margin-bottom: 0;
-        }
-        .bloque-averia {
-            background: #fee2e2 !important;
-            border-color: #dc2626 !important;
-            color: #991b1b;
-        }
-        .planta-fila {
-            display: flex;
-            align-items: stretch;
-            gap: 8px;
-            margin-bottom: 8px;
-            border: 1px solid #cbd5e1;
-            border-radius: 4px;
-            background: #f8fafc;
-            padding: 6px;
-        }
-        .planta-titulo {
-            min-width: 72px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: bold;
-            font-size: 13px;
-            background: #e2e8f0;
-            border-radius: 4px;
-            padding: 4px;
-        }
-        .planta-pisos {
-            flex: 1;
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-            gap: 8px;
-        }
-        .piso {
-            background: #ffffff;
-            border: 2px solid #cbd5e1;
-            border-radius: 5px;
-            padding: 8px;
-            font-size: 12px;
-        }
-        .piso-vende {
-            border-color: #16a34a;
-            background: #f0fdf4;
-        }
-        .piso-compra {
-            border-color: #2563eb;
-            background: #eff6ff;
-        }
-        .piso-alerta {
-            border-color: #dc2626 !important;
-            background: #fef2f2 !important;
-        }
-        .piso-cabecera {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 6px;
-            border-bottom: 1px solid #e5e7eb;
-            padding-bottom: 4px;
-        }
-        .badge-perfil {
-            font-size: 11px;
-            font-weight: bold;
-            padding: 2px 6px;
-            border-radius: 3px;
-            background: #e5e7eb;
-        }
-        .badge-alerta {
-            font-size: 10px;
-            font-weight: bold;
-            padding: 2px 5px;
-            border-radius: 3px;
-            background: #dc2626;
-            color: #ffffff;
-        }
-        .linea-num {
-            display: flex;
-            justify-content: space-between;
-            gap: 6px;
-            margin: 2px 0;
-        }
-        .linea-num span:last-child,
-        .linea-num strong:last-child {
-            white-space: nowrap;
-        }
-        .barra-bat-fondo {
-            width: 100%;
-            height: 8px;
-            background: #e5e7eb;
-            border-radius: 4px;
-            overflow: hidden;
-            margin: 4px 0;
-        }
-        .barra-bat-relleno {
-            height: 100%;
-            background: #10b981;
-        }
-        .leyenda {
-            font-size: 12px;
-            color: #4b5563;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 14px;
-            margin-bottom: 8px;
-        }
-        .cuadro-color {
-            display: inline-block;
-            width: 12px;
-            height: 12px;
-            vertical-align: middle;
-            margin-right: 4px;
-            border: 1px solid #6b7280;
-        }
-        .log-box {
-            height: 180px;
-            overflow-y: auto;
-            background: #111827;
-            color: #e5e7eb;
-            font-family: Consolas, monospace;
-            font-size: 12px;
-            padding: 8px;
-            border-radius: 4px;
-        }
-        .log-linea {
-            margin-bottom: 2px;
-            white-space: pre-wrap;
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comunidad energética · SIAX</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#152e32;--muted:#52686a;--line:#dce4df;--green:#006556;--red:#af3e31}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f3f6f2;font:14px/1.45 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+button,select{font:inherit;color:inherit;border:1px solid #d2dcd7;background:white;padding:9px 13px;border-radius:9px;font-size:13px;font-weight:550;min-height:39px;cursor:pointer}
+button:hover:enabled,select:hover:enabled{background:#edf5ef;border-color:#94b4a9}
+:focus-visible{outline:3px solid #0b9484;outline-offset:3px}
+button:disabled,select:disabled{opacity:.52;cursor:default}
+#pause{background:var(--green);border-color:var(--green);color:white}
+#pause:hover:enabled{background:#004b41}
+svg{display:block;flex-shrink:0}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(24px,2.4vw,35px);font-weight:655;letter-spacing:-.043em;line-height:1.15}
+h2{font-size:18px;line-height:1.25;font-weight:650;letter-spacing:-.026em}
+h3{font-size:15px}
+header{background:#fff;border-bottom:1px solid var(--line)}
+.wrap{width:min(1360px,93%);margin:auto}
+.row,nav,.brand,.controls,.tag,#help{display:flex;align-items:center;gap:10px}
+.row{justify-content:space-between}
+header .wrap{min-height:70px}
+.brand{font-size:17px;font-weight:680;letter-spacing:-.035em}
+.brand span{font-size:11px;letter-spacing:.15em;border-left:1px solid var(--line);margin-left:5px;padding:4px 0 4px 14px;color:var(--green)}
+#link{color:var(--green);font-size:13px}
+#link:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px #12806c12}
+#link.offline,#exit{color:var(--red)}
+#help{border:0;color:var(--muted);gap:7px}
+.top{margin:26px 0 21px;flex-wrap:wrap;gap:17px}
+.top p{color:var(--muted);margin-top:7px;font-size:13px}
+.controls{flex-wrap:wrap;gap:7px}
+.timebar{height:5px;border-radius:5px;background:#dfe6e0;overflow:hidden;margin-bottom:16px}
+#progress{height:100%;background:#128371;transition:width .25s}
+.time{margin-bottom:10px;justify-content:flex-start;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.time strong{color:var(--ink)}
+#weather{margin-left:auto}
+#phase{font-weight:550}
+#alert{border-radius:8px;padding:12px 16px;margin:12px 0;background:#ffeddb;color:#844004}
+#stats,.layout{display:grid;gap:16px}
+#stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.box{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 3px #19332c03;min-width:0;padding:21px}
+.stat{padding:16px 21px}
+.stat .row{gap:4px;color:var(--muted);font-size:13px;font-weight:560}
+.ico{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:#def4eb;color:#047460}
+.stat:nth-child(2) .ico{background:#e8effe;color:#4168c4}
+.stat:nth-child(3) .ico{background:#fff2d6;color:#9e620d}
+.stat:nth-child(4) .ico{background:#eee9fc;color:#7154b4}
+.val{letter-spacing:-.04em;font-size:clamp(21px,2.1vw,30px);line-height:1.3;font-weight:660;margin:5px 0}
+.val small{letter-spacing:0;font-size:15px;color:var(--muted);font-weight:500}
+.sub{font-size:12px;color:var(--muted)}
+.layout{margin-top:16px;grid-template-columns:minmax(0,1.97fr) minmax(325px,1fr)}
+.head{gap:12px;flex-wrap:wrap}
+.head p{margin-top:4px}
+#legend{display:flex;align-items:center;gap:16px;margin:18px 0 8px;flex-wrap:wrap;font-size:12px}
+.key:before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px;vertical-align:-1px}
+#plot{height:209px;cursor:crosshair}
+#plot svg{width:100%;height:100%;overflow:visible}
+#point{display:flex;flex-wrap:wrap;gap:6px 17px;border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--muted)}
+#point b{color:var(--ink)}
+.detail{background:#103d3b;color:white;border:0;display:flex;flex-direction:column;justify-content:space-between;gap:15px}
+.detail .sub{color:#c3dad2}
+.detail h2{color:#fff;font-size:24px}
+.detail select{background:#204d49;color:white;border:1px solid #537571}
+.pill{display:inline-flex;align-items:center;border-radius:6px;padding:4px 8px;font-size:11px;background:#e8edeb;color:#536663;font-weight:600;white-space:nowrap}
+.plus{color:#096952;background:#dbf5e9}.minus{color:#264c9d;background:#e5edfc}.bad{color:#a73529;background:#ffe5de}
+.detail .pill{background:#25554f;color:#c5f8dd}
+.detail .pill.bad{background:#742c24;color:white}
+.track{height:10px;border-radius:4px;background:#346560;position:relative;overflow:hidden;margin:11px 0 6px}
+.track i{display:block;background:#90ecc2;height:100%}
+.track em{position:absolute;height:100%;border-left:2px solid white;top:0}
+#metrics{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+#metrics div{display:grid;gap:3px;border-top:1px solid #ffffff24;padding-top:10px;font-size:17px;font-weight:595;letter-spacing:-.02em}
+#metrics span{font-weight:400;letter-spacing:0;font-size:12px;color:#c3dad2}
+#profile{margin-top:6px}
+#state{min-height:25px;align-items:center;display:flex;gap:10px;flex-wrap:wrap}
+.filters{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.filters select,.filters button,#mode{min-height:33px;padding:6px 8px;font-size:12px}
+#rows{margin:12px -8px;max-height:350px;overflow:auto}
+.house{display:grid;align-items:center;grid-template-columns:1.05fr 1fr 1fr 1fr 1fr;gap:9px;width:100%;min-width:510px;text-align:right;font-size:13px;border:0;border-bottom:1px solid #ebefec;border-radius:0;padding:13px 9px;background:white;font-weight:500}
+.house :first-child{text-align:left}
+.house small{color:var(--muted);font-size:11px;margin-left:6px}
+.house .pill{justify-self:end}
+#rows .chosen{background:#ecf7f1;border-radius:7px;box-shadow:inset 3px 0 #087e69}
+.house.labels{font-size:11px;position:sticky;top:0;color:var(--muted);background:#fff;padding:11px 9px}
+#stream{margin-top:13px;max-height:350px;overflow:auto}
+.event{padding:13px 0;border-top:1px solid #e8ede8;font-size:13px;overflow-wrap:anywhere;line-height:1.6}
+.event .sub{margin-top:3px}.event b{color:var(--green)}
+.empty{padding:32px 9px;text-align:center;color:var(--muted);font-size:13px}
+footer{padding:18px 0;font-size:12px;color:var(--muted);flex-wrap:wrap}
+dialog{max-width:min(515px,91vw);border:0;border-radius:18px;padding:25px;color:var(--ink)}
+dialog::backdrop{background:#102e2a72}
+dialog p{margin:15px 0;line-height:1.6}
+dialog b{color:var(--green)}
+@media(max-width:980px){
+ .layout{grid-template-columns:minmax(0,1fr)}
+ #stats{gap:10px}.stat{padding:13px}.ico{display:none}
+ #metrics{grid-template-columns:repeat(4,1fr)}
+}
+@media(max-width:700px){
+ #stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .val{font-size:22px}.stat .row{font-size:12px}.sub{font-size:11px}
+ .brand{font-size:15px}.brand span,#help span{display:none}
+ #help{padding:5px}header .wrap{min-height:60px}.brand svg{width:29px}
+ .top{margin:20px 0 16px}#weather{margin-left:0}.time{gap:6px 12px;font-size:12px}
+ #metrics{grid-template-columns:repeat(2,1fr)}
+ .box{padding:14px}.controls button,.controls select{font-size:12px;padding:8px 10px}
+ #plot{height:175px}#legend{gap:6px 12px}
+ .filters select{max-width:140px}
+}
+/* Vista de edificio. El mapa y la imagen exportada comparten los mismos dibujos. */
+#tabs{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:11px;background:#f3f6f3}
+#tabs button{background:transparent;min-height:32px;padding:6px 15px;border:0;border-radius:8px;color:#405c5c}
+#tabs button[aria-pressed=true]{color:white;background:#075e53;box-shadow:0 2px 3px #18352e18}
+#count{margin-left:5px;font-weight:450;opacity:.85}
+#toolbar,.options,.transport{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#toolbar{justify-content:space-between;margin:13px 0}
+#toolbar select,#toolbar button{min-height:35px;padding:7px 10px}
+#toolbar select{max-width:180px}
+#nextAlert:not(:disabled){background:#fff0e8;color:#a3371c;border-color:#ffcbb9}
+#nextAlert:disabled{opacity:1;color:#58706f}
+#panels{display:grid;grid-template-columns:minmax(0,977fr) minmax(0,443fr);gap:clamp(10px,1vw,17px)}
+#now,#plan,#inspect{min-width:0}
+#now{grid-column:1/-1}
+#panels svg{width:100%;height:auto;overflow:visible}
+#plan [data-house]{cursor:pointer;outline:none}
+#plan [data-house]:hover .tile,#plan [data-house]:focus-visible .tile{stroke:#083d39;stroke-width:3}
+#plan [data-house]:focus-visible{outline:none}
+#board h2{font-size:15px}
+#mapHint{margin-top:7px}
+#inspectorBack{display:none}
+#snapError{font-size:13px;color:var(--red)}
+#replay{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 14px;border:1px solid #cce1da;background:#e6f2ec;border-radius:12px;margin:12px 0}
+#replay input{flex:1;min-width:100px;accent-color:var(--green)}
+#replay button{min-height:30px;padding:5px 10px}
+#replay output{font-weight:600;min-width:97px}
+#replay b{font-size:13px;color:#064c44}
+body.enPlano .top,body.enPlano .time,body.enPlano .timebar,body.enPlano #summary{display:none}
+body.enPlano .controls{display:flex}
+body.enPlano header .wrap{min-height:60px}
+#summary .detallePeriodo{color:#824411;font-size:12px}
+#plot svg{width:100%}
+#plan,#inspect{scroll-margin:10px}
+@media(min-width:1051px){#inspect{align-self:start;position:sticky;top:10px}}
+@media(min-width:1051px){
+ body.enPlano main{width:min(1450px,96%,max(1080px,calc((100vh - 147px)*1.88)))}
+ body.enPlano.grabado main{width:min(1450px,96%,max(1050px,calc((100vh - 211px)*1.88)))}
+}
+@media(max-width:1050px){
+ .wrap{width:95%}header .wrap{flex-wrap:wrap;padding:10px 0}
+ #help span,.brand span{display:none}
+ #panels{display:flex;flex-direction:column}
+ #inspect{max-width:490px;width:100%;align-self:center}
+ #inspectorBack{display:block;width:100%;margin-top:8px}
+ #tabs button{font-size:12px;padding:6px 10px}
+}
+@media(max-width:700px){
+ #tabs{order:3;width:100%}#tabs button{flex:1}
+ #replay{gap:7px}#replay input{flex-basis:100%}
+ #toolbar select,#toolbar button{font-size:12px;padding:7px;min-height:36px;max-width:43vw}
+ .transport,.options{width:100%;gap:5px}
+ #link{font-size:11px}.brand{gap:5px;font-size:14px}
+ header .wrap{gap:6px}header nav{gap:6px}
+}
+/* El acumulado avanza con cada cierre, sin depender del refresco del navegador. */
+#sumHead{flex-wrap:wrap;margin:17px 0 11px}
+#sumHead small{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:0}
+#balance{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;background:#e4f0e9;border:1px solid #d5e6db;border-radius:13px;padding:13px 20px;margin-bottom:12px}
+#balance>div{color:#375e54;font-size:12px}
+#balance strong{display:block;color:#093e35;letter-spacing:-.03em;font-size:clamp(19px,1.8vw,25px)}
+#balance small{font-size:13px;font-weight:500;letter-spacing:0}
+#mode{max-width:100%}
+#sumHead button,#range{min-height:33px;padding:6px 10px;font-size:12px}
+#sumHead button{color:var(--green)}
+#range{background:#eafff5;border-color:#94c6b7;color:#055a4e}
+#state{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#sumHead .filters{max-width:100%}
+@media(max-width:700px){#balance{grid-template-columns:1fr 1fr;padding:12px}#sumHead small{display:block;margin-top:3px}#balance strong{font-size:18px}}
+#compare{display:flex;align-items:center;gap:12px 26px;flex-wrap:wrap;margin-top:14px;padding:14px 20px;border:1px solid #d5e6db;border-radius:13px;background:#fff;color:#375e54;font-size:13px}
+#compare strong{display:block;color:#093e35;letter-spacing:-.02em;font-size:19px}
+#compare p{margin:0;flex:1 1 270px;line-height:1.55}
+#classic{color:#145c50;font-size:12px;text-underline-offset:3px}
+#compare[hidden],#classic[hidden]{display:none}
+@media(max-width:620px){#classic{font-size:11px}#compare{padding:12px;gap:8px 18px}}
+</style>
 </head>
 <body>
+<header><div class="wrap row">
+ <div class="brand"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true">
+ <rect width="40" height="40" rx="12" fill="#006556"/><circle cx="27" cy="12" r="4" fill="#ffce72"/>
+ <path d="M7 23 17 12 27 23M11 20v10h13v-9M19 30V20M24 28h7v-8" fill="none" stroke="#dcffe6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Comunidad energética <span>SIAX</span></div>
+ <div id="tabs" role="group" aria-label="Cambiar vista">
+  <button id="tabSummary" aria-pressed="true" aria-controls="summary">Resumen</button>
+  <button id="tabMap" aria-pressed="false" aria-controls="board">Edificio <span id="count"></span></button>
+ </div>
+ <nav><a id="classic" href="/clasico" target="_blank" rel="noopener">Clásico</a><div class="tag" role="status" id="link">Conectando</div><button id="help" aria-label="Cómo leer el visor">ⓘ <span>Cómo leer los datos</span></button></nav>
+</div></header>
+<main class="wrap">
+ <div class="row top">
+  <div><h1 id="title">Mercado comunitario</h1><p id="subtitle">Esperando al simulador de JaCaMo</p></div>
+  <div id="mainControls"><div class="controls" id="controls">
+   <select id="speed" aria-label="Espera entre periodos" title="Espera entre periodos" disabled>
+   <option value="0">Sin espera</option><option value="150">Normal · 150 ms</option><option value="500">Lento · 500 ms</option><option value="1200">Pausa de 1,2 s</option><option value="3000">Pausa de 3 s</option></select>
+   <button id="pause" disabled>Pausar</button><button id="step" hidden>Avanzar 15 min</button>
+   <button id="exit" hidden>Cerrar visor</button>
+  </div></div>
+ </div>
+ <div id="alert" role="status" hidden></div>
+ <div class="time row"><strong id="hour">—</strong><span id="period"></span><span id="phase"></span><span id="weather"></span></div>
+ <div class="timebar"><div id="progress"></div></div>
+ <section id="board" aria-label="Edificio" hidden>
+  <div id="toolbar">
+   <div class="options">
+    <select id="layer" aria-label="Colores del mapa">
+     <option value="saldo">Saldo local · 15 min</option><option value="red" disabled>Red acumulada</option><option value="carga">Carga de batería</option>
+     <option value="perfil">Perfil del agente</option><option value="solar">Producción solar</option>
+    </select>
+    <select id="level" aria-label="Planta del mapa"><option value="">Todas las plantas</option></select>
+    <select id="goHome" aria-label="Buscar vivienda"></select>
+    <button id="nextAlert" disabled>Sin avisos</button>
+    <button id="snapshot" disabled title="Guardar el mapa y la ficha actual como imagen">↓ PNG</button>
+   </div>
+   <div class="transport" id="boardControls"></div>
+  </div>
+  <div id="panels">
+   <div id="now"></div>
+   <div id="plan" tabindex="-1" aria-label="Mapa por plantas"></div>
+   <div id="inspect" tabindex="-1" aria-label="Vivienda seleccionada"></div>
+  </div>
+  <button id="inspectorBack">↑ Volver a las viviendas</button>
+  <p class="sub" id="mapHint"><strong id="boardTitle"></strong> Selecciona una casa para ver su ficha. Usa las flechas para recorrer el mapa. El saldo local de 15 min se calcula antes del mercado.</p>
+  <p id="snapError" role="status"></p>
+ </section>
+ <div id="summary">
+ <div id="sumHead" class="row" hidden>
+  <h2><span id="sumTitle">Acumulado</span> <small id="sumTime"></small></h2>
+  <div class="filters">
+   <button id="saveDay" title="Guardar una copia interactiva sin servidor">↓ Guardar resumen</button>
+   <button id="seriesCSV" title="Exportar las lecturas de todos los periodos cerrados">↓ Periodos CSV</button>
+  </div>
+ </div>
+ <div id="balance" hidden></div>
+ <div id="stats"></div>
+ <section id="compare" aria-label="Comparación con el mismo escenario sin mercado" hidden></section>
+ <div class="layout">
+  <section class="box">
+   <div class="row head"><div><h2 id="chartTitle">Energía por periodo</h2><p class="sub" id="scope"></p></div>
+    <select id="mode" aria-label="Contenido del gráfico"><option value="local">Solar y consumo por periodo</option><option value="market">P2P y máximo casable</option><option value="sums">Solar y consumo acumulados</option><option value="saldo">Viviendas en déficit y con excedente</option><option value="grid">Red por periodo</option><option value="net">Red por vivienda · total</option><option value="daily">Solar y consumo por vivienda · total</option><option value="locales">Solar y consumo por vivienda · 15 min</option><option value="homes">P2P por vivienda</option><option value="charge">Carga por vivienda</option></select></div>
+   <div id="legend"></div>
+   <div id="plot" tabindex="0" role="group" aria-label="Usa las flechas de izquierda y derecha para explorar el gráfico"></div>
+   <div id="point"></div>
+  </section>
+  <section class="detail box" aria-label="Detalle de la vivienda">
+   <div class="row"><div><h2 id="homeName">Vivienda</h2><p class="sub" id="profile"></p></div>
+    <select id="home" aria-label="Seleccionar vivienda"></select></div>
+   <select id="range" aria-label="Periodo de la ficha y la tabla" hidden><option value="dia">Ficha y tabla · acumulado</option><option value="actual">Ficha y tabla · periodo actual</option></select>
+   <div id="state"></div><div id="battery"></div><div id="metrics"></div>
+  </section>
+ </div>
+ <div class="layout">
+  <section class="box">
+   <div class="row head"><div><h2>Viviendas</h2><p id="total" class="sub"></p></div>
+    <div class="filters"><select id="floor" aria-label="Filtrar por planta"><option value="">Todas las plantas</option></select>
+     <select id="filter" aria-label="Filtrar viviendas"><option value="">Todos los perfiles</option><option value="A">A · Estratégico</option><option value="B">B · Cooperativo</option><option value="C">C · Sincero</option><option value="D">D · Afinidad</option><option value="yes">Con batería</option><option value="no">Sin batería</option><option value="sold">Con ventas P2P</option><option value="trouble">Con incidencias</option></select>
+     <button id="csv" title="Descargar datos de las viviendas visibles en CSV" disabled>↓ CSV</button></div>
+   </div>
+   <div id="rows"></div>
+   <p class="sub" id="rowHelp"></p>
+  </section>
+  <section class="box">
+   <div class="row head"><h2>Actividad reciente</h2><span class="pill" id="reject"></span></div><div id="stream"></div>
+  </section>
+ </div>
+ </div>
+ <footer class="row"><span id="extra"></span><span>SIAX · ESEI · Universidade de Vigo</span></footer>
+</main>
+<dialog id="guide">
+ <div class="row"><h2>Cómo leer los datos</h2><button id="dismiss">Cerrar</button></div>
+ <p><b>Umbral de venta.</b> Limita lo que se ofrece a otros vecinos. El consumo propio puede dejar la batería por debajo. En HORARIA se protege más al anochecer. PREVISION añade desde las 11 h la necesidad nocturna típica del hogar.</p>
+ <p><b>Valor de la carga.</b> La sensibilidad suma al ahorro en factura la diferencia de energía almacenada multiplicada por la tarifa de compra. Supone que cada kWh conservado evita una compra futura. La cifra depende de esa hipótesis.</p>
+ <p><b>¿Quién puede vender?</b> Una vivienda solo ofrece energía de la batería por encima de la reserva. El excedente solar que no cabe se vierte a la red. Una vivienda sin batería puede comprar para su consumo.</p>
+ <p><b>¿Por qué puede no haber acuerdos?</b> Se necesitan oferta, demanda y precios compatibles. También influyen el mínimo, el cupo y los límites físicos. El máximo casable es una cota energética previa a comprobar los precios.</p>
+ <p><b>Ahorro en factura.</b> Al completar una ejecución válida se compara con el mismo consumo, generación, baterías iniciales y tarifas sin intercambios. Un valor negativo indica sobrecoste. La carga final se compara por separado.</p>
+ <p><b>Margen P2P.</b> Suma lo que gana cada parte frente a comprar o verter la cantidad intercambiada a las tarifas externas. Para medir el ahorro neto, compara el coste con otra ejecución equivalente sin mercado y revisa la carga inicial y final.</p>
+ <p><b>Tiempo y unidades.</b> Cada periodo equivale a 15 minutos. La pausa se aplica al cierre. Durante el periodo hay datos provisionales. El coste neto y el intercambio se acumulan desde el inicio.</p>
+ <p><b>Edificio.</b> Cada casa es un agente vivienda. El contorno marca la ficha seleccionada. El símbolo de aviso prevalece sobre la capa de color. La barra de carga indica el nivel actual. Los rangos solares están expresados en kWh por 15 minutos. El rojo identifica incidencias, incluso en la vista por perfiles.</p>
+ <p><b>Saldo y entrega.</b> El saldo es la suma de los balances locales previos al mercado. El permutador indica el flujo registrado en este periodo. Para consultar las entregas acumuladas, usa el resumen o la ficha. Las cantidades pequeñas se redondean en la cabecera.</p>
+ <p><b>Resumen acumulado.</b> Al cerrar cada periodo se añaden sus resultados a la serie. La cabecera indica el intervalo de trabajo y las tarjetas solo incluyen periodos cerrados. La carga de las baterías es la energía almacenada al último cierre. El selector de la ficha también cambia la tabla y su CSV.</p>
+ <p><b>Red acumulada.</b> Una vivienda es importadora neta si ha comprado más energía a la red de la que ha vertido, y exportadora en el caso opuesto. En el mapa, los avisos corresponden al estado actual. Una vivienda puede comprar de la red por la noche y verter al mediodía.</p>
+ <p><b>Viviendas en déficit y con excedente.</b> El gráfico cuenta los saldos locales de cada intervalo después de usar la batería y antes de negociar. Las viviendas sin lectura se indican aparte. La red cubre lo que falte tras el mercado.</p>
+ <p><b>Historial.</b> Pasa el cursor por el gráfico o usa las flechas. Cada hora señala el inicio del periodo y el acumulado incluye su cierre. Guarda el resumen antes de cerrar el servidor para volver a abrirlo sin conexión. Con un servidor anterior solo se muestran los datos recibidos.</p>
+ <p><b>Filtros.</b> La planta y el perfil solo filtran la tabla y su CSV. El gráfico y los indicadores resumen la comunidad.</p>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const perfiles={A:'Estratégico',B:'Cooperativo',C:'Sincero',D:'Afinidad'};
+const nombres={SUBASTA_UNIFORME:'Subasta uniforme',SUBASTA_DISCRIMINATORIA:'Subasta discriminatoria',SIN_MERCADO:'Sin mercado',CNP:'Contract Net Protocol',BILATERAL:'Negociación bilateral'};
+const climas={SOL_FUERTE:'Sol fuerte',NORMAL:'Sol moderado',NUBLADO:'Nublado',NOCHE:'Noche'};
+const fases={MERCADO_ABIERTO:'Mercado abierto',FASE_1_BATERIAS:'Gestión local',FASE_2_BALANCES:'Balances',FASE_3_INTERCAMBIO:'Intercambio',FASE_4_LIQUIDACION:'Liquidación',FIN_SIMULACION:'Fin de la simulación',INICIO:'Inicio'};
+const formatos=[0,1,2,3,4,5].map(k=>new Intl.NumberFormat('es-ES',{minimumFractionDigits:k,maximumFractionDigits:k}));
+const fmt=(n,k=4)=>Number.isFinite(n)?formatos[k].format(n):'—';
+const txt=(id,val)=>{$(id).textContent=val};
+const html=(id,val)=>{if($(id)._old!==val){$(id).innerHTML=val;$(id)._old=val}};
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const pad=n=>String(n).padStart(2,'0');
+const hora=t=>pad(Math.floor(t/4)%24)+':'+pad(15*(t%4));
+const num=(x,k=4)=>fmt(x,k)+' kWh';
+let dato,vistos=[],indice=null,terminar=false,ocupado=false,timer,serie=[],posiciones=[];
+const rutas=[
+ 'M3 7h17m-5-5 5 5-5 5M21 17H4m5 5-5-5 5-5',
+ 'M20 6H5a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h15V6ZM6 6l12-3v3m2 6h-5v4h5',
+ 'M21 6h-8a6 6 0 0 0 0 12h8M4 10h12M4 14h10',
+ 'M3 6h16v12H3zM22 10v4M7 10v4m4-4v4m4-4v4'
+];
+function card(i,nombre,valor,unidad,sub){
+ return '<div class="stat box"><div class="row">'+nombre+'<div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+rutas[i]+'"/></svg></div></div><div class="val">'+valor+' <small>'+unidad+'</small></div><div class="sub">'+sub+'</div></div>'
+}
+// Al guardar se incluye una sola respuesta de /estado, sin peticiones ni controles remotos.
+const inicioVisor=document.documentElement.outerHTML.split('/'+'* INICIO EN VIVO *'+'/')[0];
+const neto=v=>Math.round((v.compraRed-v.vertido)*10000)/10000;
+function vistaAcumulada(d){
+ if(!d.dia?.serie.length)return null;
+ const casas=new Map(d.dia.viviendas.map(v=>[v.id,v]));
+ return d.viviendas.map(v=>({...v,...casas.get(v.id),acum:true}));
+}
+const usandoDia=()=>!!dato?.dia?.serie.length&&$('range').value==='dia';
+const casasResumen=()=>usandoDia()?vistaAcumulada(dato):dato.viviendas;
+function mostrarDia(d){
+ const a=d.dia,n=a?.serie.length||0;
+ $('sumHead').hidden=$('balance').hidden=$('range').hidden=!a;
+ $('saveDay').hidden=grabacion();
+ $('range').disabled=$('seriesCSV').disabled=$('saveDay').disabled=!n;
+ for(const o of $('layer').options)if(o.value==='red')o.disabled=!n;
+ if(!n&&$('layer').value==='red')$('layer').value='saldo';
+ if(!a)return;
+ const completo=d.terminada&&n===d.totalIntervalos&&(!d.estadoEjecucion||d.estadoEjecucion==='COMPLETA');
+ txt('sumTitle',completo?(n===96?'Resumen del día':'Resumen final'):(d.terminada?'Resumen parcial':'Acumulado'));
+ txt('sumTime',' · '+n+' de '+d.totalIntervalos+' periodos cerrados'+(n?' · '+hora(a.serie[0].t)+' – '+(a.serie.at(-1).t===95?'24:00':hora(a.serie.at(-1).t+1)):''));
+ $('range').options[0].text='Ficha y tabla · acumulado ('+n+')';
+ $('range').options[1].text='Ficha y tabla · periodo '+Math.max(0,d.intervalo+1)+' (15 min)';
+ html('balance',[['Generación solar',a.solar],['Consumo',a.demanda],['Compra a la red',a.compraRed],['Vertido a la red',a.vertido]].map(([k,x])=>'<div>'+k+'<strong>'+fmt(x)+' <small>kWh</small></strong></div>').join(''));
+}
+function resumen(d){
+ mostrarDia(d);
+ const suma=k=>d.viviendas.reduce((s,v)=>s+v[k],0);
+ const a=d.dia, cap=suma('capBatKwh'), soc=a?totalCampo(a,'socKwh'):suma('socKwh');
+ $('classic').hidden=grabacion();
+ const comparar=Number.isFinite(d.ahorroVsSinMercado)&&Number.isFinite(d.cargaSinMercado)&&Number.isFinite(d.costeSinMercado);
+ $('compare').hidden=!comparar;
+ if(comparar){
+  const delta=Math.round((soc-d.cargaSinMercado)*10000)/10000;
+  const nota=delta<0?'El mercado termina con menos energía almacenada. Parte del ahorro puede ser temporal.':delta>0?'El mercado deja más energía disponible para el día siguiente.':'Ambos casos terminan con la misma carga total.';
+  const ajuste=d.ahorroVsSinMercado+delta*d.tarifaCompra;
+  const valor=Number.isFinite(ajuste)?'<div>Sensibilidad a '+fmt(d.tarifaCompra,5)+' €/kWh<strong>'+fmt(Math.abs(ajuste)<0.000005?0:ajuste,5)+' €</strong></div>':'';
+  html('compare','<div>Coste sin mercado<strong>'+fmt(d.costeSinMercado,5)+' €</strong></div>'+
+   '<div>Ahorro en factura<strong>'+fmt(d.ahorroVsSinMercado,5)+' €</strong></div>'+
+   '<div>Diferencia de carga final<strong>'+fmt(delta)+' kWh</strong></div>'+
+   valor+'<p>'+nota+(valor?' La sensibilidad valora la carga restante al precio de compra.':'')+'</p>');
+ }
+ txt('count',String(d.numViviendas));
+ txt('title',nombres[d.mecanismo]||d.mecanismo);
+ txt('subtitle',[d.numViviendas+' viviendas',d.numPlantas+' plantas','Semilla '+d.semilla,d.idExperimento&&'Experimento '+d.idExperimento,d.politicaReserva&&'Reserva '+d.politicaReserva].filter(Boolean).join('   ·   '));
+ txt('hour',d.intervalo<0?'Inicio':(d.terminada?'Último intervalo · ':'')+hora(d.intervalo)+' – '+hora(d.intervalo+1));
+ txt('period','Periodo '+Math.max(0,d.intervalo+1)+' de '+d.totalIntervalos);
+ txt('phase',etiquetaFase(d)+(periodoCerrado(d)?'':' · Datos provisionales'));
+ txt('weather',climas[d.clima]||d.clima);
+ $('progress').style.width=Math.min(100,Math.max(0,(d.intervalo+1)*100/d.totalIntervalos))+'%';
+ $('speed').disabled=$('pause').disabled=d.terminada||ocupado||terminar||$('link').classList.contains('offline');
+ if(![...$('speed').options].some(o=>+o.value===d.pausaMs))$('speed').add(new Option(d.pausaMs+' ms',d.pausaMs));
+ if(document.activeElement!==$('speed'))$('speed').value=d.pausaMs;
+ txt('pause',d.pausado?'▶  Reanudar':'Ⅱ  Pausar');
+ $('step').hidden=!('enPausa' in d)||d.terminada;
+ $('step').disabled=!d.enPausa||ocupado||terminar||$('link').classList.contains('offline');
+ $('step').title=d.enPausa?'Avanzar un periodo simulado':'Pausa y espera al cierre para avanzar un periodo';
+ $('exit').hidden=!d.terminada||terminar;
+ const avisos=[];
+ if(d.solarAveriada)avisos.push('Instalación solar averiada');
+ if(d.permutadorAveriado)avisos.push('Permutador fuera de servicio');
+ if(d.estadoEjecucion&&!['EN_CURSO','COMPLETA'].includes(d.estadoEjecucion))avisos.push('Ejecución excluida de la comparativa · '+d.estadoEjecucion.toLowerCase().replaceAll('_',' '));
+ if(d.serie?.length&&Number.isFinite(d.serie.at(-1).admitidas)&&d.serie.at(-1).admitidas!==d.numViviendas)avisos.push('Cobertura parcial en el último periodo cerrado');
+ aviso(avisos.join(' · '));
+ html('stats',[
+  card(0,'Energía P2P',fmt(a?a.p2p:d.p2pTotalKwh),'kWh',(a||d).acuerdos!=null?(a||d).acuerdos+' entregas confirmadas':'Total intercambiado'),
+  card(1,'Coste neto',fmt(a?a.coste:suma('gastoEur')-suma('ingresoEur'),5),'€','Gastos menos ingresos'),
+  card(2,'Margen P2P',fmt(a?a.margen:d.ahorroTotalEur,5),'€','Frente a las tarifas de red'),
+  card(3,a?'Carga al cierre':'Carga almacenada',cap&&(!a||a.serie.length)?fmt(100*soc/cap,1):'—',cap?'%':'',a&&!a.serie.length?'Esperando el primer cierre':cap?fmt(soc,2)+' de '+num(cap,2):'Sin baterías')
+ ].join(''));
+ const uso=d.eMaxKwh>0?fmt(100*d.flujoPermKwh/d.eMaxKwh,1)+' %':'—';
+ txt('extra','Periodo '+(d.intervalo+1)+' · Permutador '+uso+' de '+num(d.eMaxKwh,2)+'   ·   Saldo local '+(esperaLocal(d)?'…':num(totalCampo(d,'balKwh')))+'   ·   Gini del margen '+fmt(d.gini)+'   ·   '+d.mensajesAcl+' mensajes ACL'+(d.errorKwh!=null?'   ·   Error energético '+num(d.errorKwh):''));
+}
+function aviso(msg){txt('alert',msg);$('alert').hidden=!msg}
+function poblar(d){
+ const selector=$('home');
+ if(selector.options.length!==d.numViviendas||$('floor').options.length!==d.numPlantas+1){
+  $('level').value='';
+  selector.replaceChildren(...d.viviendas.map(v=>new Option('V'+pad(v.id),v.id)));
+  selector.value=d.viviendas.find(v=>v.tieneBat)?.id||1;
+  $('floor').replaceChildren(new Option('Todas las plantas',''));
+  for(let i=1;i<=d.numPlantas;i++)$('floor').add(new Option('Planta '+i,i));
+ }
+}
+function estado(v){
+ if(v.acum)return neto(v)>0?['minus','Importa']:neto(v)<0?['plus','Vierte']:['','Neutra'];
+ if(incidente(v))return ['bad',mensaje(v)];
+ if(esperaLocal(dato))return ['','Calculando'];
+ if(!v.planta)return ['','En registro'];
+ if(v.balKwh<0)return ['minus','Déficit'];
+ if(v.balKwh>0)return ['plus','Excedente'];
+ return ['','Equilibrio'];
+}
+function detalle(){
+ const v=casasResumen().find(v=>v.id===+$('home').value);
+ if(!v)return;
+ const [color,label]=estado(v);
+ txt('homeName','Vivienda '+pad(v.id));
+ txt('profile','Planta '+(v.planta||'—')+' · '+v.paneles+' paneles · '+(perfiles[v.perfil]?v.perfil+' / '+perfiles[v.perfil]:'Registrando'));
+ if(v.acum)html('state','<span class="pill '+color+'">'+label+'</span><span class="sub">'+num(Math.abs(neto(v)))+' netos con la red</span>'+(incidente(v)?'<span class="pill bad">'+esc(mensaje(v))+' · ahora</span>':''));
+ else html('state','<span class="pill '+color+'">'+esc(label)+'</span><span class="sub">Saldo local '+(esperaLocal(dato)?'…':num(v.balKwh))+'</span>');
+ if(v.tieneBat&&v.capBatKwh>0){
+  const pct=100*v.socKwh/v.capBatKwh, r=v.umbralVentaPct??dato.reservaPct;
+  html('battery','<div class="row"><strong>Batería'+(v.acum?' al cierre':'')+'</strong><strong>'+fmt(pct,1)+' %</strong></div>'+
+   '<div class="track"><i style="width:'+pct+'%"></i>'+(r!=null?'<em style="left:'+r+'%"></em>':'')+'</div>'+
+   '<div class="row sub"><span>'+fmt(v.socKwh)+' de '+num(v.capBatKwh,1)+'</span>'+(r!=null?'<span>Umbral de venta '+r+' %</span>':'')+'</div>');
+ }else html('battery','<h3>Sin batería</h3><div class="sub">Puede comprar si tiene déficit. Su excedente se vierte a la red.</div>');
+ const magnitudes=v.acum?[['Solar · total',v.genKwh],['Consumo · total',v.demKwh],['Compra a la red',v.compraRed],['Vertido a la red',v.vertido]]:[['Solar · periodo',v.genKwh],['Consumo · periodo',v.demKwh]];
+ html('metrics',[...magnitudes,['Compras P2P · total',v.p2pEntraKwh],['Ventas P2P · total',v.p2pSaleKwh]].map(([l,x])=>'<div><span>'+l+'</span>'+(l.includes('periodo')&&esperaLocal(dato)?'…':num(x))+'</div>').join(''));
+}
+function tabla(){
+ if(!dato)return;
+ const f=$('filter').value,p=$('floor').value;
+ const acum=usandoDia(), esperando=!acum&&esperaLocal(dato);
+ vistos=casasResumen().filter(v=>(!p||v.planta===+p)&&(!f||v.perfil===f||f==='yes'&&v.tieneBat||f==='no'&&!v.tieneBat||f==='sold'&&v.p2pSaleKwh>0||f==='trouble'&&incidente(v)));
+ txt('total',vistos.length+' de '+dato.numViviendas+(acum?' · kWh acumulados hasta el periodo '+dato.dia.serie.length:' · kWh del periodo '+(dato.intervalo+1)));
+ txt('rowHelp',acum?'La columna «Red neta» compara la compra y el vertido acumulados. La carga es la del último cierre. Cambia la vista en la ficha.':'El saldo local se calcula tras usar la batería y antes de intercambiar. Selecciona una fila para ver su detalle.');
+ $('csv').disabled=!vistos.length||esperando;
+ const filas=vistos.map(v=>{
+  const [c,l]=estado(v), sel=v.id===+$('home').value;
+  return '<button class="house '+(sel?'chosen':'')+'" data-id="'+v.id+'" aria-pressed="'+sel+'"><b>V'+pad(v.id)+'<small>'+esc(v.perfil)+' · P'+v.planta+'</small></b><span>'+(esperando?'…':fmt(v.genKwh))+'</span><span>'+(esperando?'…':fmt(v.demKwh))+'</span><span>'+(v.tieneBat?fmt(v.socKwh,2):'—')+'</span><span class="pill '+c+'">'+esc(l)+'</span></button>'
+ }).join('');
+ const box=$('rows'), activo=box.contains(document.activeElement)?document.activeElement.dataset.id:null;
+ html('rows',filas?'<div class="house labels"><span>Vivienda</span><span>Solar</span><span>Consumo</span><span>Carga</span><span>'+(acum?'Red neta':'Saldo local')+'</span></div>'+filas:'<div class="empty">Ninguna vivienda coincide con los filtros.</div>');
+ if(activo)box.querySelector('[data-id="'+activo+'"]')?.focus({preventScroll:true});
+}
+function actividad(d){
+ txt('reject',d.rechazos+' rechazos');
+ html('stream',d.eventos.slice().reverse().map(e=>{
+  const m=e.match(/^\[P2P\] V=vivienda_(\d+) -> C=vivienda_(\d+) \| q=([\d.]+) kWh \| p=([\d.]+)/);
+  if(m)return '<div class="event"><div class="row"><strong>V'+pad(m[1])+' → V'+pad(m[2])+'</strong><b>'+num(+m[3])+'</b></div><div class="sub">Entrega P2P · '+fmt(+m[4],5)+' €/kWh</div></div>';
+  if(e.startsWith('==='))return '<div class="event">Simulación finalizada</div>';
+  return '<div class="event">'+esc(e)+'</div>'
+ }).join('') || '<div class="empty">Aún no se han registrado entregas ni incidencias.</div>');
+}
+// En 01 no hay historial en /estado. Conservamos únicamente las lecturas consecutivas
+// en liquidación (tras el balance local), sin interpolar periodos que no se observaron.
+let observados=[],claveAnterior='',ultimoPeriodo=-1;
+function registrarLectura(d){
+ if(Array.isArray(d.serie)||grabacion())return;
+ const clave=[d.mecanismo,d.semilla,d.numViviendas,d.totalIntervalos,d.idExperimento].join('|');
+ if(clave!==claveAnterior||d.intervalo<ultimoPeriodo)observados=[];
+ claveAnterior=clave;ultimoPeriodo=d.intervalo;
+ if(d.fase!=='FASE_4_LIQUIDACION'&&!d.terminada)return;
+ const anterior=observados.at(-1)?.t;
+ if(anterior===d.intervalo)observados.pop();
+ else if(anterior!==d.intervalo-1)observados=[];
+ observados.push({t:d.intervalo,solar:totalCampo(d,'genKwh'),demanda:totalCampo(d,'demKwh')});
+ if(observados.length>96)observados.shift();
+}
+function grafico(){
+ if(!dato||enPlano)return;
+ const d=dato, mode=$('mode'), historico=Array.isArray(d.serie);
+ for(const o of mode.options){
+  o.disabled=o.value==='market'||o.value==='sums'?!historico:['grid','net','daily','saldo'].includes(o.value)&&!d.dia;
+  if(o.disabled&&mode.value===o.value)mode.value='local';
+ }
+ const tipo=mode.value,conteo=tipo==='saldo',lineas=conteo||['local','market','sums','grid'].includes(tipo);
+ const red=tipo==='grid'||tipo==='net', solar=['local','locales','sums','daily'].includes(tipo);
+ const v=conteo?['Déficit','Excedente']:red?['Compra a la red','Vertido']:tipo==='charge'?['Capacidad','Carga']:tipo==='homes'?['Compras','Ventas']:tipo==='market'?['Máximo casable','P2P']:['Solar','Consumo'];
+ const colores=solar?['#db8b14','#4168c4']:['#5467ba','#008472'];
+ let sol=0,cons=0;
+ const casas=['net','daily'].includes(tipo)?d.dia.viviendas:tipo==='homes'&&d.dia?d.dia.viviendas:d.viviendas;
+ serie=lineas?(historico?d.serie:observados).map(x=>{
+  sol+=x.solar;cons+=x.demanda;
+  const par=conteo?[x.deficit,x.excedente]:tipo==='market'?[x.casable,x.p2p]:tipo==='sums'?[sol,cons]:red?[x.compraRed,x.vertido]:[x.solar,x.demanda];
+  return [hora(x.t),...par,x.admitidas,x.cortes,x.lecturas];
+ }):casas.map(x=>['V'+pad(x.id),...(red?[x.compraRed,x.vertido]:tipo==='homes'?[x.p2pEntraKwh,x.p2pSaleKwh]:tipo==='charge'?[x.capBatKwh,x.socKwh]:[x.genKwh,x.demKwh])]);
+ txt('chartTitle',conteo?'Saldo local de las viviendas':tipo==='sums'?'Energía acumulada':lineas?'Energía por periodo':'Energía por vivienda');
+ txt('scope',conteo?serie.length+' periodos cerrados · viviendas antes del mercado':lineas?(historico?serie.length+' periodos cerrados':'Lecturas consecutivas desde la conexión')+(tipo==='sums'?' · kWh hasta cada cierre':' · kWh cada 15 min'):tipo==='charge'?'Estado de las baterías · kWh':tipo==='locales'?'Periodo actual · kWh por vivienda':'Acumulado · kWh por vivienda');
+ html('legend',v.map((s,i)=>'<span class="key" style="--c:'+colores[i]+'">'+s+'</span>').join(''));
+ const n=serie.length;
+ if(tipo==='locales'&&esperaLocal(d)){serie=[];posiciones=[];html('plot','<div class="empty">Calculando la energía del periodo…</div>');html('point','');return}
+ if(!n){posiciones=[];html('plot','<div class="empty">Esperando la primera lectura al cierre de un periodo…</div>');html('point','');return}
+ const W=Math.max(160,$('plot').clientWidth), H=$('plot').clientHeight, inicio=46, ancho=W-inicio-22, bajo=H-35;
+ const max=conteo?d.numViviendas:Math.max(.001,...serie.map(x=>Math.max(x[1],x[2])));
+ const unidad=Math.pow(10,Math.floor(Math.log10(max/4)));
+ const paso=conteo?Math.max(1,Math.ceil(max/4)):Math.ceil(max/(unidad*4))*unidad;
+ const x=i=>inicio+(lineas&&n>1?i/(n-1):(i+.5)/n)*ancho, y=z=>bajo-(bajo-10)*z/(paso*4);
+ posiciones=serie.map((_,i)=>x(i));
+ let svg='<svg aria-hidden="true" viewBox="0 0 '+W+' '+H+'" fill="#5b7170" font-size="11">';
+ for(let j=0;j<=4;j++){
+  const yy=y(j*paso);
+  svg+='<path d="M'+inicio+' '+yy+'h'+ancho+'" stroke="#e1e8e4"/><text x="'+(inicio-8)+'" y="'+(yy+4)+'" text-anchor="end">'+String(+(j*paso).toFixed(4)).replace('.',',')+'</text>';
+ }
+ const salto=Math.max(1,Math.ceil(n*54/ancho));
+ for(let i=0;i<n;i+=salto)svg+='<text x="'+x(i)+'" y="'+(bajo+21)+'" text-anchor="middle">'+serie[i][0]+'</text>';
+ for(let k=0;k<2;k++){
+  const color=colores[k];
+  if(lineas&&n>1){
+   const path='M'+serie.map((r,i)=>x(i)+','+y(r[k+1])).join(' L');
+   svg+='<defs><linearGradient id="t'+k+'" x2="0" y2="100%"><stop stop-color="'+color+'" stop-opacity=".20"/><stop offset="100%" stop-color="'+color+'" stop-opacity=".015"/></linearGradient></defs>';
+   svg+='<path d="'+path+' V'+bajo+' H'+inicio+' Z" fill="url(#t'+k+')"/><path d="'+path+'" stroke="'+color+'" stroke-width="2.4" fill="none" stroke-linejoin="round"/>';
+  }else{
+   const w=Math.min(24,ancho/n*.38);
+   serie.forEach((r,i)=>{svg+='<rect x="'+(x(i)+(k-1)*w)+'" y="'+y(r[k+1])+'" width="'+w+'" height="'+(bajo-y(r[k+1]))+'" rx="2" fill="'+color+'"/>'});
+  }
+ }
+ const j=Math.min(indice??n-1,n-1), r=serie[j];
+ svg+='<path d="M'+x(j)+' 5 V'+bajo+'" stroke="#708987" stroke-dasharray="3,3"/>';
+ if(lineas)colores.forEach((c,k)=>{svg+='<circle cx="'+x(j)+'" cy="'+y(r[k+1])+'" r="4.3" fill="'+c+'" stroke="white" stroke-width="1.5"/>'});
+ html('plot',svg+'</svg>');
+ const resto=conteo?'<span>Equilibrio <b>'+(r[5]-r[1]-r[2])+'</b></span>'+(r[5]<d.numViviendas?'<span>Sin lectura <b>'+(d.numViviendas-r[5])+'</b></span>':''):'';
+ html('point','<b>'+(tipo==='sums'?'Cierre de ':lineas?'Periodo de ':'')+r[0]+'</b>'+v.map((s,k)=>'<span>'+s+' <b>'+(conteo?r[k+1]:num(r[k+1]))+'</b></span>').join('')+resto+(lineas&&historico&&r[3]!=null?'<span>Admitidas <b>'+r[3]+'/'+d.numViviendas+'</b></span>'+(tipo==='market'?'<span>Cortes <b>'+r[4]+'</b></span>':''):''));
+}
+$('plot').onpointermove=e=>{
+ const x=e.clientX-$('plot').getBoundingClientRect().left;
+ if(!serie.length||!posiciones.length)return;
+ indice=posiciones.reduce((j,p,i)=>Math.abs(p-x)<Math.abs(posiciones[j]-x)?i:j,0);
+ grafico()
+};
+$('plot').onpointerleave=()=>{indice=null;grafico()};
+$('plot').onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight'].includes(e.key)||!serie.length)return;
+ e.preventDefault();
+ indice=Math.min(serie.length-1,Math.max(0,(indice??serie.length-1)+(e.key==='ArrowRight'?1:-1)));
+ grafico()
+};
+$('mode').onchange=()=>{indice=null;grafico()};
 
-    <h1>Comunidad Energética — Visor del Edificio (v6)</h1>
+function descargar(nombre,contenido,tipo){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([contenido],{type:tipo+';charset=utf-8'}));
+ a.download=nombre;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+function guardarCSV(nombre,cab,lineas){
+ descargar(nombre+'_'+dato.mecanismo+'_s'+dato.semilla+'.csv',[cab,...lineas].join('\r\n')+'\r\n','text/csv');
+}
+$('seriesCSV').onclick=()=>{
+ const datos=dato.dia.serie;
+ guardarCSV('periodos_'+datos.length,'periodo,inicio,solar_kwh,consumo_kwh,compra_red_kwh,vertido_red_kwh,p2p_kwh,casable_kwh,coste_neto_eur,margen_p2p_eur,deficit,excedente,equilibrio,sin_lectura',
+  datos.map(x=>[x.t+1,hora(x.t),x.solar,x.demanda,x.compraRed,x.vertido,x.p2p,x.casable,x.coste,x.margen,x.deficit,x.excedente,x.lecturas-x.deficit-x.excedente,dato.numViviendas-x.lecturas].join(',')));
+};
+$('saveDay').onclick=()=>{
+ if(!inicioVisor||!dato?.dia?.serie.length)return;
+ const guardado=JSON.stringify(dato).replaceAll('<','\\u003c');
+ const pagina='<!doctype html>\n'+inicioVisor+'mostrarCopia('+guardado+');<\/script></body></html>';
+ descargar('SIAX_resumen_'+dato.mecanismo+'_s'+dato.semilla+'_p'+dato.dia.serie.length+'.html',pagina,'text/html');
+};
+function csv(){
+ if(usandoDia()){
+  const n=dato.dia.serie.length;
+  guardarCSV('viviendas_acumulado_'+n,'mecanismo,semilla,periodos_cerrados,id,planta,perfil,solar_kwh,demanda_kwh,compra_red_kwh,vertido_red_kwh,importacion_neta_kwh,carga_final_kwh,capacidad_kwh,p2p_compras_kwh,p2p_ventas_kwh,gasto_eur,ingreso_eur,margen_eur',
+   vistos.map(v=>[dato.mecanismo,dato.semilla,n,v.id,v.planta,v.perfil,v.genKwh,v.demKwh,v.compraRed,v.vertido,neto(v),v.socKwh,v.capBatKwh,v.p2pEntraKwh,v.p2pSaleKwh,v.gastoEur,v.ingresoEur,v.ahorroEur].join(',')));
+  return;
+ }
+ const cab='mecanismo,semilla,periodo,id,planta,perfil,solar_kwh,demanda_kwh,saldo_local_kwh,carga_kwh,capacidad_kwh,p2p_compras_acum_kwh,p2p_ventas_acum_kwh,gasto_acum_eur,ingreso_acum_eur,margen_acum_eur,bateria_averiada,alerta,lectura';
+ const lineas=vistos.map(v=>[dato.mecanismo,dato.semilla,dato.intervalo+1,v.id,v.planta,v.perfil,v.genKwh,v.demKwh,v.balKwh,v.socKwh,v.capBatKwh,v.p2pEntraKwh,v.p2pSaleKwh,v.gastoEur,v.ingresoEur,v.ahorroEur,v.batAveriada,esc(v.alerta).replace(/[^a-zA-Z0-9 _]/g,''),periodoCerrado(dato)?'cierre':'provisional'].join(','));
+ guardarCSV('viviendas_periodo_'+(dato.intervalo+1),cab,lineas);
+}
+$('range').onchange=()=>{detalle();tabla()};
+$('filter').onchange=$('floor').onchange=tabla;
+$('home').onchange=()=>{$('level').value='';detalle();tabla()};
+$('rows').onclick=e=>{
+ const b=e.target.closest('button[data-id]');if(!b)return;
+ $('level').value='';$('home').value=b.dataset.id;detalle();tabla();
+ if(innerWidth<980)document.querySelector('.detail').scrollIntoView({block:'center'});
+};
+$('csv').onclick=csv;
+$('help').onclick=()=>$('guide').showModal();
+$('dismiss').onclick=()=>$('guide').close();
+// Cada lectura representa un estado del servidor. No se interpolan datos entre periodos.
+const capas={red:'Red acumulada',saldo:'Saldo local · 15 min',carga:'Carga de batería',perfil:'Perfil del agente',solar:'Producción solar'};
+const incidente=v=>v.batAveriada||!!v.alerta;
+const mensaje=v=>[v.batAveriada||v.alerta==='AVERIA BAT'?'Avería de batería':'',
+ v.alerta&&v.alerta!=='AVERIA BAT'?({'TIMEOUT':'Fuera de plazo','FUSIBLE gG':'Fusible gG activado'}[v.alerta]||v.alerta):''].filter(Boolean).join(' · ');
+const totalCampo=(d,k)=>d.viviendas.reduce((s,v)=>s+v[k],0);
+const grabacion=()=>document.body.classList.contains('grabado');
+const esperaLocal=d=>!d.terminada&&['INICIO','FASE_1_BATERIAS'].includes(d.fase);
+const periodoCerrado=d=>d.serie?.some(p=>p.t===d.intervalo)??(d.terminada||d.enPausa);
+const etiquetaFase=d=>grabacion()?'Copia local':d.terminada?'Finalizada':d.enPausa?'En pausa':d.pausado?'Pausa al cierre':(fases[d.fase]||d.fase.replaceAll('_',' ').toLowerCase());
+const paleta=[
+ ['#e1f4eb','#096a51'],['#e3edff','#2655aa'],['#eef1f1','#546968'],['#fff0d3','#965409'],
+ ['#f0e9fb','#6d49a1'],['#ffdfd7','#ad3222'],['#cbebea','#106061'],['#fff6df','#855b0a']];
+const dibujos={
+ casa:'M2 11 12 3 22 11M5 10v11h5v-6h4v6h5V10',
+ sol:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+ luna:'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z',
+ nube:'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8Z',
+ consumo:'M14 2 4 14h7l-1 8 10-12h-7Z',balance:'M3 12h4l3-8 4 16 3-8h4',
+ flujo:rutas[0], bateria:rutas[3], avisos:'M12 3 1 21h22ZM12 10v4m0 3v.2',
+ edificio:'M5 21V3h14v18M2 21h20M9 7h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1M11 21v-3h2v3'
+};
+// Formas compartidas por el visor y la exportación PNG.
+const tinta='#133936', gris='#54716f', verde='#006655', linea='#dbe6e1', blanco='#fff';
+const rect=(x,y,w,h,r,c,b='none',s=1,cl='')=>'<rect class="'+cl+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'" stroke="'+b+'" stroke-width="'+s+'"/>';
+const cir=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
+const letra=(x,y,t,k=15,c=tinta,p=500,a='start')=>'<text x="'+x+'" y="'+y+'" font-size="'+k+'" fill="'+c+'" font-weight="'+p+'" text-anchor="'+a+'">'+esc(t)+'</text>';
+const ico=(tipo,x,y,s,c,g=2)=>'<path d="'+dibujos[tipo]+'" fill="none" stroke="'+c+'" stroke-width="'+g+'" stroke-linecap="round" stroke-linejoin="round" transform="translate('+x+' '+y+') scale('+s/24+')"/>';
+const grupo=(x,y,s)=>'<g transform="translate('+x+' '+y+')">'+s+'</g>';
+const svg=(w,h,s,alt)=>'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" font-family="Inter, Segoe UI, sans-serif" aria-label="'+esc(alt)+'">'+s+'</svg>';
+function colorCasa(v,capa,pendiente){
+ if(!v.planta)return [2,'…','En registro'];
+ if(capa==='red'){
+  const q=neto(v);
+  return q>0?[1,'↓','Importa '+num(q)+' netos']:q<0?[0,'↑','Vierte '+num(-q)+' netos']:[2,'=','Red equilibrada'];
+ }
+ if(capa==='perfil')return [({A:4,B:0,C:1,D:3})[v.perfil]??2,v.perfil||'·',perfiles[v.perfil]||'Sin perfil'];
+ if(capa==='carga'){
+  if(!v.tieneBat||v.capBatKwh<=0)return [2,'–','Sin batería'];
+  const pct=100*v.socKwh/v.capBatKwh;
+  return [pct>=75?0:pct>=25?1:3,fmt(pct,0)+'%',fmt(pct,1)+' % de carga'];
+ }
+ if(pendiente)return [2,'…','Calculando'];
+ if(capa==='solar')return v.genKwh<=0?[2,'·','Sin generación']:[v.genKwh<.25?7:v.genKwh<.5?3:0,v.genKwh<.25?'1':v.genKwh<.5?'2':'3',num(v.genKwh)+' solares'];
+ if(v.balKwh>0)return [0,'+','Excedente'];
+ if(v.balKwh<0)return [1,'−','Déficit'];
+ return [2,'=','Equilibrio'];
+}
+function datosMapa(d,capa){
+ if(capa!=='red'||!d.dia?.serie.length)return d;
+ return {...d,redAcum:true,viviendas:vistaAcumulada(d)};
+}
+function cabeceraPeriodo(d,estrecha){
+ const width=estrecha?620:1440,start=estrecha?0:384,gap=12,espacio=estrecha?304:255;
+ const a=d.redAcum?d.dia:null,t=a?a.serie.length:Math.max(0,d.intervalo+1), w=estrecha?width:372, enEspera=!a&&esperaLocal(d);
+ const clima=a?'Red':d.solarAveriada?'Fallo solar':climas[d.clima]||d.clima||'Inicio';
+ const weather=a?'flujo':d.clima==='NOCHE'?'luna':d.clima==='NUBLADO'?'nube':'sol';
+ const rango=a?hora(a.serie[0].t)+' – '+(a.serie.at(-1).t===95?'24:00':hora(a.serie.at(-1).t+1)):d.intervalo<0?'Inicio':hora(d.intervalo)+' – '+hora(d.intervalo+1);
+ let s=rect(0,0,w,124,17,'#0b433e')+letra(20,29,(a?'ACUMULADO  ':'PERIODO  ')+pad(t)+'  /  '+d.totalIntervalos,14,'#b8e3d6',650)
+  +letra(19,68,rango,29,blanco,650)+ico(weather,w-51,15,28,'#ffd174')
+  +letra(w-20,66,clima,15,!a&&d.solarAveriada?'#ffc9bc':'#ffdf91',600,'end')
+  +rect(20,85,w-40,7,3,'#46716a')+rect(20,85,(w-40)*Math.min(1,t/d.totalIntervalos),7,3,'#77e4b7')
+  +letra(20,111,etiquetaFase(d),13,'#dcf6ec',550)
+  +letra(w-20,111,a?'Periodos cerrados':periodoCerrado(d)?'15 min':'Datos provisionales',13,'#dcf6ec',500,'end');
+ const sol=totalCampo(d,'genKwh'), demanda=totalCampo(d,'demKwh'),bal=totalCampo(d,'balKwh');
+ const kwh=n=>enEspera?'…':num(n,2);
+ const medidas=a?[
+  ['Solar',kwh(a.solar),'sol',3,'Generación acumulada'],
+  ['Consumo',kwh(a.demanda),'consumo',1,'Demanda acumulada'],
+  ['Compra a la red',kwh(a.compraRed),'flujo',1,'Importación acumulada'],
+  ['Vertido a la red',kwh(a.vertido),'flujo',0,'Exportación acumulada']
+ ]:[
+  ['Solar',kwh(sol),'sol',3,d.solarAveriada?'Avería de instalación':'Generación del periodo'],
+  ['Consumo',kwh(demanda),'consumo',1,'Demanda del periodo'],
+  ['Saldo local',enEspera?'…':(bal>0?'+':'')+num(bal,2),'balance',4,'Tras el uso de baterías'],
+  ['Permutador',num(d.flujoPermKwh,2),'flujo',0,d.permutadorAveriado?'Fuera de servicio':'Límite de '+num(d.eMaxKwh,2)]
+ ];
+ medidas.forEach(([titulo,val,icono,c,sub],i)=>{
+  const x=start+(estrecha?i%2:i)*(espacio+gap), y=estrecha?136+136*Math.floor(i/2):0;
+  if(!a&&((i===0&&d.solarAveriada)||(i===3&&d.permutadorAveriado)))c=5;
+  s+=grupo(x,y,rect(0,0,espacio,124,17,blanco,linea)+rect(17,15,29,29,9,paleta[c][0])+ico(icono,22,20,19,paleta[c][1])
+    +letra(55,36,titulo,17,tinta,600)+letra(18,79,val,val.length>13?24:27,tinta,650)+letra(18,105,sub,15,c===5?'#af3e31':gris));
+ });
+ return {w:width,h:estrecha?396:124,s};
+}
+// Divide plantas largas en tramos y coloca las cortas en dos bloques contiguos.
+function distribuir(d,planta,estrecha){
+ const grupos=new Map(), filas=[], max=estrecha?5:10;
+ for(const v of d.viviendas){
+  const p=v.planta||Math.ceil(v.id/Math.max(1,d.viviendasPorPlanta));
+  if(planta&&p!==+planta)continue;
+  if(!grupos.has(p))grupos.set(p,[]);
+  grupos.get(p).push(v);
+ }
+ for(const p of [...grupos.keys()].sort((a,b)=>b-a)){
+  const vs=grupos.get(p);
+  for(let i=0;i<vs.length;i+=max)filas.push({p,casas:vs.slice(i,i+max)});
+ }
+ const columnas=Math.max(1,...filas.map(f=>f.casas.length));
+ const bloques=Math.min(Math.max(1,Math.floor((estrecha?498:945)/(columnas*83+54))),estrecha?2:4,Math.max(1,Math.ceil(filas.length/10)));
+ const n=Math.max(1,Math.ceil(filas.length/bloques));
+ return {filas,columnas,bloques,n};
+}
+function mapa(d,seleccion,capa,planta,estrecha){
+ const {filas,columnas,bloques,n}=distribuir(d,planta,estrecha);
+ const w=estrecha?530:977, alto=Math.max(608,142+n*46), paso=(alto-142)/n, hueco=(w-32)/bloques;
+ const ancho=(hueco-54)/columnas, hh=Math.min(paso-6,124),obras=esperaLocal(d),orden=[];
+ const lista=filas.flatMap(f=>f.casas), avisos=lista.filter(incidente).length;
+ const claves={
+  red:[[1,'↓  Importa más'],[0,'↑  Vierte más'],[2,'=  Neutra']],
+  saldo:[[0,'+  Excedente'],[1,'−  Déficit'],[2,'=  Equilibrio']],
+  perfil:[[4,'A  Estratégico'],[0,'B  Cooperativo'],[1,'C  Sincero'],[3,'D  Afinidad']],
+  carga:[[3,'< 25 %'],[1,'25 a < 75 %'],[0,'≥ 75 %'],[2,'Sin batería']],
+  solar:[[2,'0  Sin sol'],[7,'1  < 0,25'],[3,'2  0,25 a < 0,50'],[0,'3  ≥ 0,50 kWh']]
+ }[capa];
+ let s=rect(0,0,w,alto,17,blanco,linea)+ico('edificio',20,18,24,verde)
+  +letra(54,38,planta?'Planta '+planta:'Edificio',22,tinta,650)
+  +letra(182,37,lista.length+' viviendas',16,gris)
+  +letra(w-23,37,capas[capa],16,verde,600,'end');
+ const leyenda=obras&&['solar','saldo'].includes(capa)?[[2,'Calculando datos locales']]:claves;
+ let lx=23;
+ for(const [color,texto] of leyenda){
+  const fs=estrecha?12.5:15;
+  s+=cir(lx+5,67,5.2,paleta[color][1])+letra(lx+17,72,texto,fs,tinta,500);
+  lx+=25+texto.length*(estrecha?6.35:8.6);
+ }
+ filas.forEach((f,i)=>{
+  const x=16+Math.floor(i/n)*hueco,y=86+paso*(i%n);
+  const fila=i%n;
+  orden[fila]??=[];
+  s+=letra(x+24,y+paso/2+5,'P'+pad(f.p),14.5,gris,600,'middle');
+  f.casas.forEach((v,j)=>{
+   orden[fila].push(v.id);
+   const elegido=v.id===seleccion,fallo=incidente(v);
+   const [c,marca,descripcion]=colorCasa(v,capa,obras);
+   const [fondo,color]=paleta[fallo?5:c], a=ancho-6;
+   const grande=hh>=67&&a>=102, esCarga=capa==='carga'&&v.tieneBat&&!fallo&&v.capBatKwh>0;
+   const label='Vivienda '+v.id+', planta '+f.p+' · '+descripcion+(fallo?' · '+mensaje(v):'');
+   let icon=rect(0,0,a,hh,8,fondo,elegido?'#063f3b':fallo?'#d1533e':'none',elegido?3:1.6,'tile');
+   const xx=a/2,yy=hh/2,an=String(v.id).length>2;
+   if(grande){
+    icon+=ico(fallo?'avisos':'casa',xx-15,yy-32,30,color)+letra(xx,yy+22,'V'+pad(v.id)+'  '+(fallo?'!':marca),17,color,650,'middle');
+   }else{
+    icon+=ico(fallo?'avisos':'casa',xx-32,yy-10,20,color)
+     +letra(xx+(an?6:3),yy+5,pad(v.id),an?14:16,color,650,'middle');
+    if(!esCarga)icon+=letra(xx+(an?29:26),yy+5.5,fallo?'!':marca,16,color,700,'middle');
+   }
+   if(esCarga){
+    const len=(a-18),pc=Math.min(1,Math.max(0,v.socKwh/v.capBatKwh));
+    icon+=rect(9,hh-7,len,3,1.5,'#c7d7d4')+rect(9,hh-7,len*pc,3,1.5,color);
+   }
+   s+='<g transform="translate('+(x+51+j*ancho+3)+' '+(y+(paso-hh)/2)+')" role="button" tabindex="'+(elegido?0:-1)+'" aria-pressed="'+elegido+'" data-house="'+v.id+'" aria-label="'+esc(label)+'"><title>'+esc(label)+'</title>'+icon+'</g>';
+  });
+ });
+ const mensajeMapa=avisos?(avisos===1?'1 vivienda con aviso':avisos+' viviendas con aviso'):'Sin avisos de vivienda';
+ s+=ico(avisos?'avisos':'casa',23,alto-34,20,avisos?'#a83825':verde)+letra(52,alto-18,mensajeMapa,15,avisos?'#a83825':verde,600)
+  +letra(w-21,alto-18,estrecha?'P = planta':'P = planta     ·     Contorno oscuro = selección',14,gris,500,'end');
+ return {w,h:alto,s,orden};
+}
+function ficha(d,v){
+ const w=443,h=608,suave='#bddbd3', menta='#8ce1bc',oscuro='#103e3b';
+ const error=incidente(v),pendiente=(!d.redAcum&&esperaLocal(d))||!v.planta;
+ const perfil=perfiles[v.perfil]?v.perfil+' · '+perfiles[v.perfil]:'En registro';
+ const [,,saldo]=colorCasa(v,d.redAcum?'red':'saldo',pendiente);
+ const estadoCasa=error?mensaje(v):d.redAcum?saldo:saldo+(v.planta?'   ·   Sin avisos':'');
+ let s=rect(0,0,w,h,17,oscuro)+letra(25,36,'FICHA DE VIVIENDA',14,menta,650)
+  +rect(357,22,60,60,16,'#245753')+ico('casa',369,34,36,menta,1.7)
+  +letra(24,79,'Vivienda '+pad(v.id),32,blanco,650)
+  +letra(25,111,'Planta '+(v.planta||'—')+'    ·    '+v.paneles+' paneles    ·    '+perfil,16,suave)
+  +rect(24,131,395,42,10,error?'#ffe3d9':'#225650')
+  +ico(error?'avisos':'balance',36,142,20,error?'#a03625':menta)
+  +letra(66,158,estadoCasa,estadoCasa.length>33?14:16,error?'#9c301d':blanco,600);
+ if(v.tieneBat&&v.capBatKwh>0){
+  const pct=Math.max(0,Math.min(1,v.socKwh/v.capBatKwh));
+  s+=ico('bateria',25,192,23,suave)+letra(58,210,d.redAcum?'Batería al cierre':'Batería',18,blanco,600)+letra(418,211,fmt(pct*100,1)+' %',21,blanco,600,'end')
+   +rect(25,226,392,10,5,'#386762')+rect(25,226,392*pct,10,5,v.batAveriada?'#ffbaa2':menta)
+   +letra(25,260,fmt(v.socKwh)+' de '+num(v.capBatKwh,1),16,suave);
+  const umbral=v.umbralVentaPct??d.reservaPct;
+  if(Number.isFinite(umbral))s+=rect(24+392*umbral/100,222,2,18,1,blanco)+letra(418,260,'Umbral de venta '+umbral+' %',15,suave,500,'end');
+ }else{
+  s+=letra(25,210,v.planta?'Sin batería':'Esperando el alta',19,blanco,600);
+  if(v.planta)s+=letra(25,238,'Puede comprar para cubrir su consumo.',16,suave)+letra(25,260,'El excedente se vierte a la red.',16,suave);
+ }
+ const fila=(y,l,k)=>letra(25,y,l,17,suave)+letra(418,y,k,18,blanco,600,'end');
+ const kw=x=>pendiente?'…':num(x);
+ if(d.redAcum){
+  s+=rect(24,283,395,1,0,'#386762')+letra(25,311,'ACUMULADO DE LA VIVIENDA',14,menta,650)
+    +fila(346,'Producción solar',kw(v.genKwh))+fila(380,'Consumo',kw(v.demKwh))
+    +fila(414,'Compra a la red',kw(v.compraRed))+fila(448,'Vertido a la red',kw(v.vertido))
+    +rect(24,466,395,1,0,'#386762')+fila(500,'Compras P2P',num(v.p2pEntraKwh))
+    +fila(536,'Ventas P2P',num(v.p2pSaleKwh))+fila(572,'Coste neto',fmt(v.gastoEur-v.ingresoEur,5)+' €');
+  return {w,h,s};
+ }
+ s+=rect(24,283,395,1,0,'#386762')+letra(25,311,'PERIODO  '+pad(Math.max(0,d.intervalo+1)),14,menta,650)
+  +letra(418,311,periodoCerrado(d)?'15 min':'Provisional',14,suave,500,'end')
+  +fila(346,'Producción solar',kw(v.genKwh))+fila(379,'Consumo',kw(v.demKwh))
+  +fila(412,'Saldo local',kw(v.balKwh))+rect(24,437,395,1,0,'#386762')
+  +letra(25,467,'ACUMULADO DE LA VIVIENDA',14,menta,650)
+  +fila(503,'Compras P2P',num(v.p2pEntraKwh))+fila(536,'Ventas P2P',num(v.p2pSaleKwh))
+  +fila(569,'Coste neto',fmt(v.gastoEur-v.ingresoEur,5)+' €');
+ return {w,h,s};
+}
+// Documento vectorial autónomo. Las imágenes de la demo usan esta misma función.
+function informe(d,id,capa,planta,esDemo){
+ d=datosMapa(d,capa);
+ const v=d.viviendas.find(v=>v.id===id);
+ const p=cabeceraPeriodo(d,false),m=mapa(d,id,capa,planta,false),f=ficha(d,v);
+ const alto=m.h+280;
+ const nombre=nombres[d.mecanismo]||d.mecanismo;
+ const incidentes=[d.solarAveriada?'Avería solar':'',d.permutadorAveriado?'Fallo del permutador':'',
+  d.estadoEjecucion&&!['EN_CURSO','COMPLETA'].includes(d.estadoEjecucion)?d.estadoEjecucion.replaceAll('_',' '):''].filter(Boolean).join('  ·  ');
+ let s=rect(0,0,1504,alto,0,'#f3f6f2')+rect(32,19,44,44,13,verde)+ico('casa',39,25,30,'#dcffe6')
+  +cir(63,31,4,'#ffce72')+letra(89,49,'Comunidad energética',24,tinta,650)+letra(376,48,'SIAX',17,verde,650)
+  +letra(504,48,nombre+'    /    '+d.numViviendas+' viviendas    /    Semilla '+d.semilla,17,gris)
+  +letra(1472,48,esDemo?'COPIA LOCAL':'ESTADO DEL SIMULADOR',15,verde,650,'end')
+  +grupo(32,82,p.s)+grupo(32,224,m.s)+grupo(1029,224,f.s)
+  +letra(34,alto-22,incidentes||(d.redAcum?'Cada símbolo compara la compra y el vertido acumulados. Los avisos indican el estado actual.':'El saldo local precede a la negociación. Tener excedente no implica haber vendido energía.'),16,incidentes?'#aa3125':gris)
+  +letra(1470,alto-22,'ESEI   /   Universidade de Vigo',15,gris,550,'end');
+ return svg(1504,alto,s,'Mapa del edificio y ficha de la vivienda '+id);
+}
+let enPlano=false,ordenMapa=[];
+function pintarMapa(){
+ if(!enPlano||!dato)return;
+ const d=datosMapa(dato,$('layer').value),actual=+$('home').value,v=d.viviendas.find(x=>x.id===actual);
+ if(!v)return;
+ txt('boardTitle',(nombres[d.mecanismo]||d.mecanismo)+' · Semilla '+d.semilla+' · '+d.numPlantas+' plantas. '+(d.redAcum?'Las flechas comparan compra y vertido a la red desde el inicio. Los avisos son actuales. ':''));
+ const estrecha=innerWidth<720, capa=$('layer').value, planta=$('level').value;
+ const reloj=cabeceraPeriodo(d,estrecha), plano=mapa(d,actual,capa,planta,estrecha), f=ficha(d,v);
+ const activo=$('plan').contains(document.activeElement);
+ ordenMapa=plano.orden;
+ html('now',svg(reloj.w,reloj.h,reloj.s,'Energía y periodo'));
+ html('plan',svg(plano.w,plano.h,plano.s,'Viviendas por planta. Usa las flechas para cambiar de vivienda.'));
+ html('inspect',svg(f.w,f.h,f.s,'Ficha de la vivienda '+actual));
+ if(activo)focoCasa(actual);
+ const n=d.viviendas.filter(incidente).length;
+ $('nextAlert').disabled=!n;
+ txt('nextAlert',!n?'Sin avisos':n===1?'Ver aviso (1)':'Siguiente aviso ('+n+')');
+ $('snapshot').disabled=$('link').classList.contains('offline');
+ if(document.activeElement!==$('goHome')||+$('goHome').value!==actual)$('goHome').value=actual;
+}
+function refrescar(d){
+ if(d.dia){
+  const prev=new Map((d.serie||[]).map(x=>[x.t,x]));
+  d={...d,serie:d.dia.serie.map(x=>({...prev.get(x.t),...x}))};
+ }
+ dato=d;
+ registrarLectura(d);
+ resumen(d);poblar(d);
+ if($('goHome').options.length!==d.numViviendas){
+  $('goHome').replaceChildren(...d.viviendas.map(v=>new Option('Vivienda '+pad(v.id),v.id)));
+ }
+ if($('level').options.length!==d.numPlantas+1){
+  $('level').replaceChildren(new Option('Todas las plantas',''));
+  for(let i=1;i<=d.numPlantas;i++)$('level').add(new Option('Planta '+i,i));
+ }
+ if(enPlano)pintarMapa();
+ else {detalle();tabla();actividad(d);grafico()}
+}
+function cambiarVista(plano){
+ enPlano=plano;
+ document.body.classList.toggle('enPlano',plano);
+ $('board').hidden=!plano;
+ $('tabSummary').setAttribute('aria-pressed',String(!plano));
+ $('tabMap').setAttribute('aria-pressed',String(plano));
+ $(plano?'boardControls':'mainControls').appendChild($('controls'));
+ if(dato){
+  indice=null;
+  const previo=$('alert').textContent;
+  refrescar(dato);
+  if(terminar||$('link').classList.contains('offline'))aviso(previo);
+ }
+}
+function focoCasa(id){$('plan').querySelector('[data-house="'+id+'"]')?.focus({preventScroll:true})}
+function elegirCasa(id,ir=false){
+ const v=dato?.viviendas.find(x=>x.id===+id); if(!v)return;
+ if($('level').value&&+($('level').value)!==(v.planta||Math.ceil(v.id/dato.viviendasPorPlanta)))$('level').value='';
+ $('home').value=id;
+ pintarMapa();
+ if(ir&&innerWidth<=1050)$('inspect').scrollIntoView({block:'center'});
+ else if(ir)$('plan').querySelector('[data-house="'+id+'"]')?.scrollIntoView({block:'nearest'});
+}
+$('tabSummary').onclick=()=>cambiarVista(false);
+$('tabMap').onclick=()=>cambiarVista(true);
+$('layer').onchange=pintarMapa;
+$('goHome').onchange=()=>elegirCasa(+$('goHome').value,true);
+$('level').onchange=()=>{
+ const planta=+$('level').value;
+ const v=dato?.viviendas.find(x=>(x.planta||Math.ceil(x.id/dato.viviendasPorPlanta))===planta);
+ elegirCasa(v?.id||+$('home').value);
+};
+$('nextAlert').onclick=()=>{
+ const vs=dato.viviendas.filter(incidente);
+ const idx=vs.findIndex(v=>v.id===+$('home').value);
+ if(vs.length)elegirCasa(vs[(idx+1)%vs.length].id,true);
+};
+$('inspectorBack').onclick=()=>{
+ const id=+$('home').value;
+ $('plan').querySelector('[data-house="'+id+'"]')?.scrollIntoView({block:'center'});
+ focoCasa(id);
+};
+$('plan').onclick=e=>{
+ const g=e.target.closest('[data-house]');if(g)elegirCasa(+g.dataset.house,true);
+};
+$('plan').onkeydown=e=>{
+ const g=e.target.closest('[data-house]');if(!g)return;
+ const id=+g.dataset.house,r=ordenMapa.findIndex(row=>row.includes(id));if(r<0)return;
+ const j=ordenMapa[r].indexOf(id);
+ let dest;
+ if(e.key==='Enter'||e.key===' '){e.preventDefault();elegirCasa(id,true);return}
+ if(e.key==='ArrowRight')dest=ordenMapa[r][j+1];
+ else if(e.key==='ArrowLeft')dest=ordenMapa[r][j-1];
+ else if(e.key==='ArrowUp')dest=ordenMapa[r-1]?.[j];
+ else if(e.key==='ArrowDown')dest=ordenMapa[r+1]?.[j];
+ else return;
+ e.preventDefault();
+ if(dest){elegirCasa(dest);focoCasa(dest);document.activeElement?.scrollIntoView({block:'nearest'})}
+};
+window.addEventListener('resize',()=>{if(enPlano)pintarMapa();else grafico()});
+$('snapshot').onclick=async()=>{
+ if(!dato)return;
+ const d=dato,id=+$('home').value,capa=$('layer').value,planta=$('level').value;
+ const s=informe(d,id,capa,planta,grabacion());
+ const url=URL.createObjectURL(new Blob([s],{type:'image/svg+xml;charset=utf-8'}));
+ txt('snapError','');
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  if(img.height>7600)throw Error('mapa');
+  const lienzo=document.createElement('canvas'),escala=img.height>3600?1:1.5;
+  lienzo.width=img.width*escala;lienzo.height=img.height*escala;
+  lienzo.getContext('2d').drawImage(img,0,0,lienzo.width,lienzo.height);
+  const png=await new Promise(ok=>lienzo.toBlob(ok,'image/png'));
+  if(!png)throw Error('png');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(png);a.download='SIAX_'+capa+'_t'+pad(d.intervalo+1)+'_v'+pad(id)+'.png';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+ }catch(e){txt('snapError','No se pudo crear la imagen. Prueba con una sola planta o abre la página en el navegador.')}
+ finally{URL.revokeObjectURL(url)}
+};
 
-    <!-- 1. Controles -->
-    <div class="caja controles">
-        <button id="btnPausa" onclick="alternarPausa()">Pausar</button>
-
-        <label for="selVelocidad">Velocidad:</label>
-        <select id="selVelocidad" onchange="cambiarVelocidad()">
-            <option value="0">Máxima (0 ms)</option>
-            <option value="150" selected>Normal (150 ms)</option>
-            <option value="500">Lenta (500 ms)</option>
-            <option value="1200">Muy lenta (1200 ms)</option>
-        </select>
-
-        <label for="selPlanta">Ver planta:</label>
-        <select id="selPlanta" onchange="pintarUltimosDatos()">
-            <option value="TODAS">Todas las plantas</option>
-        </select>
-
-        <span id="estadoConexion" class="estado-ok">Conectando...</span>
-
-        <button class="btn-cerrar" onclick="cerrarSimulacion()">Cerrar simulación</button>
-    </div>
-
-    <!-- 2. Panel de datos globales -->
-    <div class="caja resumen-grid">
-        <div class="dato-global">
-            <span class="etiqueta">Mecanismo / Semilla</span>
-            <span class="valor" id="gMecanismo">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Periodo (15 min) / Hora</span>
-            <span class="valor" id="gPeriodo">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Fase actual</span>
-            <span class="valor" id="gFase">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Clima</span>
-            <span class="valor" id="gClima">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Balance comunidad B_com</span>
-            <span class="valor" id="gBCom">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Energía P2P total</span>
-            <span class="valor" id="gP2P">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Ahorro total / Gini</span>
-            <span class="valor" id="gAhorro">-</span>
-        </div>
-        <div class="dato-global">
-            <span class="etiqueta">Mensajes ACL / Rechazos</span>
-            <span class="valor" id="gMensajes">-</span>
-        </div>
-    </div>
-
-    <!-- 3. Edificio por plantas -->
-    <div class="caja">
-        <div class="leyenda">
-            <span><span class="cuadro-color" style="background:#f0fdf4; border-color:#16a34a;"></span>Verde: excedente (vende)</span>
-            <span><span class="cuadro-color" style="background:#eff6ff; border-color:#2563eb;"></span>Azul: déficit (compra)</span>
-            <span><span class="cuadro-color" style="background:#ffffff; border-color:#cbd5e1;"></span>Blanco: balance 0</span>
-            <span><span class="cuadro-color" style="background:#fef2f2; border-color:#dc2626;"></span>Rojo: avería / fusible / timeout</span>
-        </div>
-
-        <div id="bloqueTejado" class="tejado">TEJADO — Instalación Solar: esperando datos...</div>
-        <div id="contenedorEdificio"></div>
-        <div id="bloquePermutador" class="planta-baja">PLANTA BAJA — Permutador Central: esperando datos...</div>
-    </div>
-
-    <!-- 4. Registro de eventos recientes -->
-    <div class="caja">
-        <strong>Últimos eventos (acuerdos P2P, rechazos, averías y reparaciones):</strong>
-        <div id="logEventos" class="log-box" style="margin-top:6px;"></div>
-    </div>
-
-    <script>
-        var ultimoEstado = null;
-        var plantasCargadas = 0;
-        var velocidadSincronizada = false;
-
-        function escaparHtml(texto) {
-            if (texto === null || texto === undefined) {
-                return "";
-            }
-            return String(texto)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;");
-        }
-
-        function fmtKwh(valor) {
-            var n = Number(valor);
-            if (!isFinite(n) || Math.abs(n) < 1e-7) {
-                n = 0;
-            }
-            return n.toFixed(4);
-        }
-
-        function fmtEur(valor) {
-            var n = Number(valor);
-            if (!isFinite(n) || Math.abs(n) < 1e-8) {
-                n = 0;
-            }
-            return n.toFixed(5);
-        }
-
-        function alternarPausa() {
-            fetch("/pausa", { cache: "no-store" }).then(function () {
-                consultarEstado();
-            });
-        }
-
-        function cambiarVelocidad() {
-            var ms = document.getElementById("selVelocidad").value;
-            fetch("/velocidad?ms=" + ms, { cache: "no-store" });
-        }
-
-        function cerrarSimulacion() {
-            fetch("/cerrar", { cache: "no-store" }).then(function () {
-                document.getElementById("estadoConexion").textContent = "Cierre solicitado.";
-                document.getElementById("estadoConexion").className = "estado-averia";
-            });
-        }
-
-        function actualizarSelectorPlantas(numPlantas) {
-            if (numPlantas === plantasCargadas || numPlantas <= 0) {
-                return;
-            }
-            plantasCargadas = numPlantas;
-            var sel = document.getElementById("selPlanta");
-            var html = '<option value="TODAS">Todas las plantas (' + numPlantas + ')</option>';
-            for (var p = numPlantas; p >= 1; p--) {
-                html += '<option value="' + p + '">Solo Planta ' + p + '</option>';
-            }
-            sel.innerHTML = html;
-        }
-
-        function pintarUltimosDatos() {
-            if (ultimoEstado !== null) {
-                pintarEstado(ultimoEstado);
-            }
-        }
-
-        function pintarEstado(data) {
-            // 1. Cabecera y botones
-            document.getElementById("btnPausa").textContent = data.pausado ? "Reanudar" : "Pausar";
-
-            if (!velocidadSincronizada) {
-                var selVel = document.getElementById("selVelocidad");
-                for (var i = 0; i < selVel.options.length; i++) {
-                    if (Number(selVel.options[i].value) === data.pausaMs) {
-                        selVel.selectedIndex = i;
-                        break;
-                    }
-                }
-                velocidadSincronizada = true;
-            }
-
-            actualizarSelectorPlantas(data.numPlantas);
-
-            var estadoTxt = document.getElementById("estadoConexion");
-            if (data.terminada) {
-                estadoTxt.textContent = "Simulación terminada (puedes revisar los datos o cerrar)";
-                estadoTxt.className = "estado-ok";
-            } else if (data.pausado) {
-                estadoTxt.textContent = "EN PAUSA";
-                estadoTxt.className = "estado-averia";
-            } else {
-                estadoTxt.textContent = "Ejecutando...";
-                estadoTxt.className = "estado-ok";
-            }
-
-            // 2. Datos globales (periodos 1..96)
-            document.getElementById("gMecanismo").textContent = data.mecanismo + " (s=" + data.semilla + ")";
-            document.getElementById("gPeriodo").textContent = (data.intervalo + 1) + " / " + data.totalIntervalos + " (" + data.hora + ")";
-            document.getElementById("gFase").textContent = data.fase;
-            document.getElementById("gClima").textContent = data.clima;
-
-            var bComNum = Number(data.balanceComKwh);
-            var signoBCom = bComNum > 1e-7 ? "+" : "";
-            document.getElementById("gBCom").textContent = signoBCom + fmtKwh(bComNum) + " kWh";
-            document.getElementById("gP2P").textContent = fmtKwh(data.p2pTotalKwh) + " kWh";
-            document.getElementById("gAhorro").textContent = fmtEur(data.ahorroTotalEur) + " € ("
-                + Number(data.ahorroTotalEur).toFixed(2) + " €) | Gini " + Number(data.gini).toFixed(4);
-            document.getElementById("gMensajes").textContent = data.mensajesAcl + " msg ("
-                + data.charsAcl + " ch) | " + data.rechazos + " rech.";
-
-            // 3. Tejado solar y planta baja (permutador)
-            var tejado = document.getElementById("bloqueTejado");
-            if (data.solarAveriada) {
-                tejado.className = "tejado bloque-averia";
-                tejado.textContent = "TEJADO — INSTALACIÓN SOLAR AVERIADA (Generación = 0.0000 kWh)";
-            } else {
-                tejado.className = "tejado";
-                tejado.textContent = "TEJADO — Instalación Solar ACTIVA | Clima: " + data.clima;
-            }
-
-            var perm = document.getElementById("bloquePermutador");
-            if (data.permutadorAveriado) {
-                perm.className = "planta-baja bloque-averia";
-                perm.textContent = "PLANTA BAJA — PERMUTADOR CENTRAL AVERIADO (Sin intercambios P2P)";
-            } else {
-                perm.className = "planta-baja";
-                perm.textContent = "PLANTA BAJA — Permutador Central ACTIVO | Flujo periodo: "
-                    + fmtKwh(data.flujoPermKwh) + " / " + fmtKwh(data.eMaxKwh) + " kWh (E_max)";
-            }
-
-            // 4. Agrupar viviendas por planta (de la planta mas alta a la 1)
-            var filtroPlanta = document.getElementById("selPlanta").value;
-            var htmlEdificio = "";
-
-            for (var p = data.numPlantas; p >= 1; p--) {
-                if (filtroPlanta !== "TODAS" && Number(filtroPlanta) !== p) {
-                    continue;
-                }
-
-                htmlEdificio += '<div class="planta-fila">';
-                htmlEdificio += '<div class="planta-titulo">Planta ' + p + '</div>';
-                htmlEdificio += '<div class="planta-pisos">';
-
-                for (var idx = 0; idx < data.viviendas.length; idx++) {
-                    var v = data.viviendas[idx];
-                    if (v.planta !== p) {
-                        continue;
-                    }
-
-                    var balNum = Number(v.balKwh);
-                    var clasePiso = "piso";
-                    if (v.alerta !== "" || v.batAveriada) {
-                        clasePiso += " piso-alerta";
-                    } else if (balNum > 1e-7) {
-                        clasePiso += " piso-vende";
-                    } else if (balNum < -1e-7) {
-                        clasePiso += " piso-compra";
-                    }
-
-                    var signoBal = balNum > 1e-7 ? "+" : "";
-                    var htmlBat = "";
-                    if (v.tieneBat) {
-                        var capNum = Number(v.capBatKwh);
-                        var socNum = Number(v.socKwh);
-                        var pctBat = (capNum > 0)
-                            ? Math.max(0, Math.min(100, Math.round((socNum * 100) / capNum)))
-                            : 0;
-                        var colorBarra = v.batAveriada ? "#dc2626" : (pctBat < 20 ? "#f59e0b" : "#10b981");
-                        htmlBat += '<div class="linea-num"><span>Batería:</span><strong>'
-                            + fmtKwh(socNum) + '/' + fmtKwh(capNum) + ' kWh (' + pctBat + '%)</strong></div>';
-                        htmlBat += '<div class="barra-bat-fondo"><div class="barra-bat-relleno" style="width:'
-                            + pctBat + '%; background:' + colorBarra + ';"></div></div>';
-                    } else {
-                        htmlBat += '<div class="linea-num"><span>Batería:</span><span>No tiene</span></div>';
-                    }
-
-                    var badgeAlerta = "";
-                    if (v.alerta !== "") {
-                        badgeAlerta = ' <span class="badge-alerta">' + escaparHtml(v.alerta) + '</span>';
-                    }
-
-                    htmlEdificio += '<div class="' + clasePiso + '">';
-                    htmlEdificio += '<div class="piso-cabecera">'
-                        + '<strong>Viv ' + v.id + '</strong>'
-                        + '<span><span class="badge-perfil">Perfil ' + escaparHtml(v.perfil) + '</span>' + badgeAlerta + '</span>'
-                        + '</div>';
-                    htmlEdificio += '<div class="linea-num"><span>Gen / Dem:</span><strong>'
-                        + fmtKwh(v.genKwh) + ' / ' + fmtKwh(v.demKwh) + ' kWh</strong></div>';
-                    htmlEdificio += '<div class="linea-num"><span>Balance b_i:</span><strong>'
-                        + signoBal + fmtKwh(balNum) + ' kWh</strong></div>';
-                    htmlEdificio += htmlBat;
-                    htmlEdificio += '<div class="linea-num"><span>P2P (Entra/Sale):</span><span>+'
-                        + fmtKwh(v.p2pEntraKwh) + ' / -' + fmtKwh(v.p2pSaleKwh) + ' kWh</span></div>';
-                    htmlEdificio += '<div class="linea-num"><span>Ahorro acum.:</span><strong>'
-                        + fmtEur(v.ahorroEur) + ' €</strong></div>';
-                    htmlEdificio += '<div class="linea-num"><span>Gasto / Ingreso:</span><span>'
-                        + fmtEur(v.gastoEur) + ' / ' + fmtEur(v.ingresoEur) + ' €</span></div>';
-                    htmlEdificio += '</div>';
-                }
-
-                htmlEdificio += '</div></div>';
-            }
-
-            document.getElementById("contenedorEdificio").innerHTML = htmlEdificio;
-
-            // 5. Log de eventos (mas recientes arriba)
-            var logDiv = document.getElementById("logEventos");
-            var htmlLog = "";
-            for (var e = data.eventos.length - 1; e >= 0; e--) {
-                htmlLog += '<div class="log-linea">' + escaparHtml(data.eventos[e]) + '</div>';
-            }
-            logDiv.innerHTML = htmlLog;
-        }
-
-        function consultarEstado() {
-            fetch("/estado", { cache: "no-store" })
-                .then(function (resp) {
-                    return resp.json();
-                })
-                .then(function (data) {
-                    ultimoEstado = data;
-                    pintarEstado(data);
-                })
-                .catch(function () {
-                    document.getElementById("estadoConexion").textContent = "Desconectado (simulación detenida)";
-                    document.getElementById("estadoConexion").className = "estado-averia";
-                });
-        }
-
-        // Refresca el edificio cada 300 ms
-        consultarEstado();
-        setInterval(consultarEstado, 300);
-    </script>
+function mostrarCopia(d){
+ document.body.classList.add('grabado');
+ $('controls').hidden=true;
+ txt('link','Copia local · '+d.dia.serie.length+'/'+d.totalIntervalos);
+ refrescar(d);
+ if(location.hash==='#edificio')cambiarVista(true);
+}
+/* INICIO EN VIVO */
+if(location.hash==='#edificio')cambiarVista(true);
+let generacion=0;
+async function actualizar(){
+ clearTimeout(timer);
+ if(terminar||ocupado)return;
+ const solicitud=++generacion;
+ let finalRecibido=false;
+ try{
+  const res=await fetch('/estado',{cache:'no-store',signal:AbortSignal.timeout(4500)});
+  if(!res.ok)throw Error(res.status);
+  const d=await res.json();
+  if(solicitud!==generacion)return;
+  if($('link').classList.contains('offline'))observados=[];
+  $('link').classList.remove('offline');refrescar(d);
+  txt('link',d.terminada?'Finalizada':'Conectado');
+  finalRecibido=d.terminada===true;
+ }catch(e){
+  if(solicitud!==generacion)return;
+  txt('link','Sin conexión');$('link').classList.add('offline');
+  $('pause').disabled=$('speed').disabled=$('step').disabled=$('snapshot').disabled=true;
+  aviso(location.protocol==='file:'?'Abre el visor desde la dirección que aparece en la consola de JaCaMo.':'No se recibe el estado del simulador. Los datos visibles pueden estar desactualizados. Reintentando…');
+ }finally{
+  if(!terminar&&!finalRecibido&&solicitud===generacion)timer=setTimeout(actualizar,600);
+ }
+}
+async function control(url){
+ if(ocupado||terminar)return;
+ ocupado=true;generacion++;clearTimeout(timer);
+ try{
+  const res=await fetch('/'+url,{method:'POST',signal:AbortSignal.timeout(4500)});
+  if(!res.ok)throw Error(res.status);
+  if(url==='cerrar'){terminar=true;txt('link','Desconectado');$('exit').hidden=true;aviso('Visor cerrado. Se conserva la última lectura.')}
+ }catch(e){aviso('El simulador no pudo confirmar la acción. Revisa el estado antes de repetirla.')}
+ finally{ocupado=false;if(!terminar)timer=setTimeout(actualizar,180)}
+}
+$('speed').onchange=()=>control('velocidad?ms='+$('speed').value);
+$('pause').onclick=()=>control('pausa');
+$('step').onclick=()=>control('paso');
+$('exit').onclick=()=>{if(confirm('¿Cerrar el servidor local de esta simulación?'))control('cerrar')};
+actualizar();
+</script>
 </body>
 </html>

@@ -5,6 +5,8 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 
@@ -28,13 +30,24 @@ public final class ConfigSimulacion {
     public static final double EPS_EUR = 1e-8;
     public static final double DURACION_INTERVALO_H = 0.25;
 
+    public static final List<String> MECANISMOS_VALIDOS = Arrays.asList(
+            "SIN_MERCADO", "SUBASTA_UNIFORME", "SUBASTA_DISCRIMINATORIA", "CNP", "BILATERAL");
+    public static final List<String> CLIMAS_VALIDOS = Arrays.asList(
+            "VARIABLE", "SOL_FUERTE", "NORMAL", "NUBLADO");
+
     // 1. Escenario y tiempo
+    public static final String ID_EXPERIMENTO;
     public static final String MECANISMO_ACTIVO;
     public static final long SEMILLA_ALEATORIA;
     public static final int NUM_VIVIENDAS;
     public static final int VIVIENDAS_POR_PLANTA;
     public static final int NUM_PLANTAS;
     public static final int TOTAL_INTERVALOS;
+    public static final double FACTOR_DEMANDA;
+    public static final int DESFASE_MAX_INTERVALOS;
+    public static final int ADMISION_MS;
+    public static final int TRABAJO_MS;
+    public static final int VENTANA_RONDA_MS;
 
     // 2. Precios fijos de la red (EUR/kWh)
     public static final double PRECIO_RED_VENTA_EUR;
@@ -52,6 +65,8 @@ public final class ConfigSimulacion {
     public static final double[] CAPACIDADES_BATERIA_KWH = { 5.0, 10.0, 15.0 };
     public static final double RENDIMIENTO_BATERIA_ETA = 0.90;
     public static final int RESERVA_BATERIA_PCT;
+    public static final String POLITICA_RESERVA;
+    public static final int RESERVA_MINIMA_PCT = 20; // suelo de seguridad que aplica Bateria.java
     public static final int SOC_INICIAL_PCT;
 
     // 5. Reparto de perfiles (A, B, C, D)
@@ -66,7 +81,9 @@ public final class ConfigSimulacion {
     public static final double LIMITE_FUSIBLE_GG_KWH;
     public static final double MINIMO_INTERCAMBIO_KWH;
 
-    // 7. Protocolos CNP y Bilateral
+    // 7. Rondas de la subasta y protocolos CNP y Bilateral
+    public static final int SUBASTA_MAX_RONDAS;
+    public static final int LIMITE_PARTICIPANTES_RONDA;
     public static final int CNP_DEADLINE_MS;
     public static final int CNP_MS_POR_VENDEDOR;
     public static final int BILATERAL_MAX_RONDAS;
@@ -116,75 +133,141 @@ public final class ConfigSimulacion {
             System.err.println("[CONFIG] escenario.properties no encontrado. Se usan valores por defecto.");
         }
 
-        MECANISMO_ACTIVO = leerTexto(p, "mecanismo", "mecanismo_activo", "SUBASTA_UNIFORME").toUpperCase();
+        ID_EXPERIMENTO = leerTexto(p, "idExperimento", "id_experimento", "base");
+        if (!ID_EXPERIMENTO.matches("[A-Za-z0-9_.-]+")) {
+            abortar("id_experimento='" + ID_EXPERIMENTO
+                    + "' no es valido (se usa en nombres de fichero: solo letras, numeros, '_', '-' y '.')");
+        }
+        MECANISMO_ACTIVO = leerOpcion(p, "mecanismo", "mecanismo_activo", "SUBASTA_UNIFORME", MECANISMOS_VALIDOS);
         SEMILLA_ALEATORIA = leerLong(p, "semilla", "semilla_aleatoria", 42L);
-        NUM_VIVIENDAS = leerInt(p, "numViviendas", "num_viviendas", 12);
-        int vpp = leerInt(p, "viviendasPorPlanta", "viviendas_por_planta", 3);
-        VIVIENDAS_POR_PLANTA = Math.max(1, vpp);
-        NUM_PLANTAS = (NUM_VIVIENDAS + VIVIENDAS_POR_PLANTA - 1) / VIVIENDAS_POR_PLANTA;
-        TOTAL_INTERVALOS = leerInt(p, null, "total_intervalos", 96);
+        NUM_VIVIENDAS = leerIntEnRango(p, "numViviendas", "num_viviendas", 12, 2, Integer.MAX_VALUE);
+        int vpp = leerIntEnRango(p, "viviendasPorPlanta", "viviendas_por_planta", 5, 1, Integer.MAX_VALUE);
+        FACTOR_DEMANDA = leerDouble(p, "factorDemanda", "factor_demanda", 1.0);
+        if (FACTOR_DEMANDA <= 0 || FACTOR_DEMANDA > 10) {
+            abortar("factor_demanda debe ser mayor que 0 y como maximo 10");
+        }
+        DESFASE_MAX_INTERVALOS = leerIntEnRango(p, "desfaseMaxIntervalos", "desfase_max_intervalos", 2, 0, 48);
+        VIVIENDAS_POR_PLANTA = vpp;
+        NUM_PLANTAS = 1 + (NUM_VIVIENDAS - 1) / VIVIENDAS_POR_PLANTA;
+        TOTAL_INTERVALOS = leerIntEnRango(p, "totalIntervalos", "total_intervalos", 96, 1, Integer.MAX_VALUE);
 
-        PRECIO_RED_VENTA_EUR = redondearEur(leerDouble(p, null, "precio_red_venta_eur", 0.05));
-        PRECIO_RED_COMPRA_EUR = redondearEur(leerDouble(p, null, "precio_red_compra_eur", 0.20));
+        PRECIO_RED_VENTA_EUR = redondearEur(leerDouble(p, "precioRedVentaEur", "precio_red_venta_eur", 0.05));
+        PRECIO_RED_COMPRA_EUR = redondearEur(leerDouble(p, "precioRedCompraEur", "precio_red_compra_eur", 0.20));
 
-        PANELES_BASE_POR_VIVIENDA = leerInt(p, null, "paneles_base_por_vivienda", 4);
-        CLIMA_SIMULACION = leerTexto(p, null, "clima_simulacion", "VARIABLE").toUpperCase();
+        PANELES_BASE_POR_VIVIENDA = leerIntEnRango(p, "panelesBasePorVivienda", "paneles_base_por_vivienda", 4, 1, Integer.MAX_VALUE - 1);
+        CLIMA_SIMULACION = leerOpcion(p, "clima", "clima_simulacion", "VARIABLE", CLIMAS_VALIDOS);
 
-        PORCENTAJE_BATERIAS = Math.max(0, Math.min(100, leerInt(p, null, "porcentaje_baterias", 65)));
-        RESERVA_BATERIA_PCT = leerInt(p, "reservaBatPct", "reserva_bateria_pct", 50);
-        SOC_INICIAL_PCT = Math.max(0, Math.min(100, leerInt(p, null, "soc_inicial_pct", 30)));
+        PORCENTAJE_BATERIAS = leerIntEnRango(p, "porcentajeBaterias", "porcentaje_baterias", 65, 0, 100);
+        POLITICA_RESERVA = leerOpcion(p, "politicaReserva", "politica_reserva", "FIJA",
+                Arrays.asList("FIJA", "HORARIA", "PREVISION"));
+        int reserva = leerIntEnRango(p, "reservaBatPct", "reserva_bateria_pct", 50, 0, 100);
+        RESERVA_BATERIA_PCT = Math.max(RESERVA_MINIMA_PCT, reserva);
+        if (reserva < RESERVA_MINIMA_PCT) {
+            System.err.println("[CONFIG] AVISO: reserva_bateria_pct=" + reserva
+                    + " es menor que el suelo de seguridad; se aplicara " + RESERVA_MINIMA_PCT + " %.");
+        }
+        SOC_INICIAL_PCT = leerIntEnRango(p, "socInicialPct", "soc_inicial_pct", 30, 0, 100);
 
-        PCT_PERFIL_A = leerInt(p, null, "pct_perfil_a", 20);
-        PCT_PERFIL_B = leerInt(p, null, "pct_perfil_b", 30);
-        PCT_PERFIL_C = leerInt(p, null, "pct_perfil_c", 30);
-        PCT_PERFIL_D = leerInt(p, null, "pct_perfil_d", 20);
+        PCT_PERFIL_A = leerIntEnRango(p, "pctPerfilA", "pct_perfil_a", 20, 0, 100);
+        PCT_PERFIL_B = leerIntEnRango(p, "pctPerfilB", "pct_perfil_b", 30, 0, 100);
+        PCT_PERFIL_C = leerIntEnRango(p, "pctPerfilC", "pct_perfil_c", 30, 0, 100);
+        PCT_PERFIL_D = leerIntEnRango(p, "pctPerfilD", "pct_perfil_d", 20, 0, 100);
+        int sumaPerfiles = PCT_PERFIL_A + PCT_PERFIL_B + PCT_PERFIL_C + PCT_PERFIL_D;
+        if (sumaPerfiles != 100) {
+            abortar("los porcentajes de perfiles deben sumar 100 y suman " + sumaPerfiles
+                    + " (A=" + PCT_PERFIL_A + ", B=" + PCT_PERFIL_B
+                    + ", C=" + PCT_PERFIL_C + ", D=" + PCT_PERFIL_D + ")");
+        }
 
         String potTexto = leerTexto(p, "potenciaMaxKw", "potencia_max_permutador_kw", "");
         if (potTexto.isEmpty()) {
             POTENCIA_MAX_PERMUTADOR_KW = calcularPotenciaPermutadorKw(NUM_VIVIENDAS);
         } else {
-            POTENCIA_MAX_PERMUTADOR_KW = Double.parseDouble(potTexto.replace(',', '.'));
+            POTENCIA_MAX_PERMUTADOR_KW = leerDouble(p, "potenciaMaxKw", "potencia_max_permutador_kw", 0.0);
         }
         // E_max (kWh) = P_max (kW) * 0.25 h
         E_MAX_INTERVALO_KWH = redondearKwh(POTENCIA_MAX_PERMUTADOR_KW * DURACION_INTERVALO_H);
         LIMITE_FUSIBLE_GG_KWH = redondearKwh(leerDouble(p, "limiteFusibleKwh", "limite_fusible_gg_kwh", 2.3));
 
-        double minCfg = redondearKwh(leerDouble(p, "minIntercambioKwh", "minimo_intercambio_kwh", 0.0001));
-        MINIMO_INTERCAMBIO_KWH = (minCfg < 0.0001) ? 0.0001 : minCfg;
+        double minCfg = redondearKwh(leerDouble(p, "minIntercambioKwh", "minimo_intercambio_kwh", 0.01));
+        MINIMO_INTERCAMBIO_KWH = minCfg;
 
-        CNP_DEADLINE_MS = leerInt(p, null, "cnp_deadline_ms", 250);
-        CNP_MS_POR_VENDEDOR = leerInt(p, null, "cnp_ms_por_vendedor", 2);
+        SUBASTA_MAX_RONDAS = leerIntEnRango(p, "subastaMaxRondas", "subasta_max_rondas", 3, 1, Integer.MAX_VALUE);
+        LIMITE_PARTICIPANTES_RONDA = leerIntEnRango(p, "limiteParticipantesRonda",
+                "limite_participantes_ronda", 20, 2, Integer.MAX_VALUE);
 
-        BILATERAL_MAX_RONDAS = leerInt(p, null, "bilateral_max_rondas", 16);
-        BILATERAL_MAX_PAREJAS = leerInt(p, null, "bilateral_max_parejas", 3);
-        BILATERAL_PASO_EUR = redondearEur(leerDouble(p, null, "bilateral_paso_eur", 0.01));
-        BILATERAL_TIMEOUT_MS = leerInt(p, null, "bilateral_timeout_ms", 100);
+        CNP_DEADLINE_MS = leerIntEnRango(p, "cnpDeadlineMs", "cnp_deadline_ms", 250, 1, Integer.MAX_VALUE);
+        CNP_MS_POR_VENDEDOR = leerIntEnRango(p, "cnpMsPorVendedor", "cnp_ms_por_vendedor", 2, 0, Integer.MAX_VALUE);
+
+        BILATERAL_MAX_RONDAS = leerIntEnRango(p, "bilateralMaxRondas", "bilateral_max_rondas", 16, 1, Integer.MAX_VALUE);
+        BILATERAL_MAX_PAREJAS = leerIntEnRango(p, "bilateralMaxParejas", "bilateral_max_parejas", 3, 1, Integer.MAX_VALUE);
+        BILATERAL_PASO_EUR = redondearEur(leerDouble(p, "bilateralPasoEur", "bilateral_paso_eur", 0.01));
+        BILATERAL_TIMEOUT_MS = leerIntEnRango(p, "bilateralTimeoutMs", "bilateral_timeout_ms", 100, 1, Integer.MAX_VALUE);
 
         MOSTRAR_WEB = leerBool(p, "mostrarWeb", "mostrar_web", true);
-        PUERTO_WEB = leerInt(p, "puertoWeb", "puerto_web", 8080);
-        PAUSA_INTERVALO_MS = leerInt(p, "pausaMs", "pausa_intervalo_ms", 150);
+        PUERTO_WEB = leerIntEnRango(p, "puertoWeb", "puerto_web", 8080, 1, 65535);
+        PAUSA_INTERVALO_MS = leerIntEnRango(p, "pausaMs", "pausa_intervalo_ms", 150, 0, 3000);
         LOG_DETALLADO = leerBool(p, "logDetallado", "log_detallado", true);
-        SALIR_AL_FINALIZAR = Boolean.parseBoolean(System.getProperty("salirAlFinalizar", "false"));
+        SALIR_AL_FINALIZAR = leerBool(p, "salirAlFinalizar", "salir_al_finalizar", false);
 
-        ACTIVAR_AVERIA_BATERIA_ENTREGA = leerBool(p, "averiaBateria", "activar_averia_bateria_entrega", true);
-        INTERVALO_MIN_AVERIA_BATERIA = leerInt(p, null, "intervalo_min_averia_bateria", 30);
-        DURACION_AVERIA_BATERIA = leerInt(p, null, "duracion_averia_bateria", 4);
+        ACTIVAR_AVERIA_BATERIA_ENTREGA = leerBool(p, "averiaBateria", "activar_averia_bateria_entrega", false);
+        INTERVALO_MIN_AVERIA_BATERIA = leerIntEnRango(p, "intervaloMinAveriaBateria", "intervalo_min_averia_bateria", 30, 0, Integer.MAX_VALUE);
+        DURACION_AVERIA_BATERIA = leerIntEnRango(p, "duracionAveriaBateria", "duracion_averia_bateria", 4, 1, Integer.MAX_VALUE);
 
         ACTIVAR_AVERIA_SOLAR = leerBool(p, "averiaSolar", "activar_averia_solar", false);
-        INTERVALO_INICIO_AVERIA_SOLAR = leerInt(p, null, "intervalo_inicio_averia_solar", 48);
-        INTERVALO_FIN_AVERIA_SOLAR = leerInt(p, null, "intervalo_fin_averia_solar", 52);
+        INTERVALO_INICIO_AVERIA_SOLAR = leerInt(p, "intervaloInicioAveriaSolar", "intervalo_inicio_averia_solar", 48);
+        INTERVALO_FIN_AVERIA_SOLAR = leerInt(p, "intervaloFinAveriaSolar", "intervalo_fin_averia_solar", 52);
 
         ACTIVAR_AVERIA_PERMUTADOR = leerBool(p, "averiaPermutador", "activar_averia_permutador", false);
-        INTERVALO_INICIO_AVERIA_PERMUTADOR = leerInt(p, null, "intervalo_inicio_averia_permutador", 60);
-        INTERVALO_FIN_AVERIA_PERMUTADOR = leerInt(p, null, "intervalo_fin_averia_permutador", 64);
+        INTERVALO_INICIO_AVERIA_PERMUTADOR = leerInt(p, "intervaloInicioAveriaPermutador",
+                "intervalo_inicio_averia_permutador", 60);
+        INTERVALO_FIN_AVERIA_PERMUTADOR = leerInt(p, "intervaloFinAveriaPermutador",
+                "intervalo_fin_averia_permutador", 64);
 
         ACTIVAR_TIMEOUT_PRUEBA = leerBool(p, "pruebaTimeout", "activar_timeout_prueba", false);
-        VIVIENDA_TIMEOUT = leerInt(p, null, "vivienda_timeout", 3);
-        INTERVALO_TIMEOUT = leerInt(p, null, "intervalo_timeout", 35);
+        VIVIENDA_TIMEOUT = leerInt(p, "viviendaTimeout", "vivienda_timeout", 3);
+        INTERVALO_TIMEOUT = leerInt(p, "intervaloTimeout", "intervalo_timeout", 35);
 
-        String sufijo = MECANISMO_ACTIVO.toLowerCase() + "_n" + NUM_VIVIENDAS + "_s" + SEMILLA_ALEATORIA;
+        ADMISION_MS = leerIntEnRango(p, "admisionMs", "admision_ms", 10000, 1, Integer.MAX_VALUE - 1);
+        TRABAJO_MS = leerIntEnRango(p, "trabajoMs", "trabajo_ms", 30000, ADMISION_MS + 1, Integer.MAX_VALUE);
+        VENTANA_RONDA_MS = leerIntEnRango(p, "ventanaRondaMs", "ventana_ronda_ms", 40, 0, TRABAJO_MS - 1);
+        validarEscenario();
+        String sufijo = ID_EXPERIMENTO + "_" + MECANISMO_ACTIVO.toLowerCase(Locale.ROOT)
+                + "_n" + NUM_VIVIENDAS + "_s" + SEMILLA_ALEATORIA;
         RUTA_CSV_INTERVALOS = "resultados/metricas_" + sufijo + ".csv";
         RUTA_LOG = "log/simulacion_" + sufijo + ".log";
+    }
+
+    private static void validarEscenario() {
+        if (PRECIO_RED_VENTA_EUR < 0 || PRECIO_RED_COMPRA_EUR <= PRECIO_RED_VENTA_EUR) {
+            abortar("debe cumplirse 0 <= precio_red_venta_eur < precio_red_compra_eur");
+        }
+        if (E_MAX_INTERVALO_KWH <= 0 || LIMITE_FUSIBLE_GG_KWH <= 0 || MINIMO_INTERCAMBIO_KWH <= 0) {
+            abortar("potencia, limite del fusible y minimo por intercambio deben ser positivos tras redondear");
+        }
+        if (BILATERAL_PASO_EUR <= 0 || (long) CNP_MS_POR_VENDEDOR * NUM_VIVIENDAS + CNP_DEADLINE_MS > Integer.MAX_VALUE) {
+            abortar("paso bilateral o plazo total de CNP fuera de rango");
+        }
+        if (ACTIVAR_AVERIA_SOLAR) {
+            validarVentana("solar", INTERVALO_INICIO_AVERIA_SOLAR, INTERVALO_FIN_AVERIA_SOLAR);
+        }
+        if (ACTIVAR_AVERIA_PERMUTADOR) {
+            validarVentana("permutador", INTERVALO_INICIO_AVERIA_PERMUTADOR, INTERVALO_FIN_AVERIA_PERMUTADOR);
+        }
+        if (ACTIVAR_AVERIA_BATERIA_ENTREGA && (INTERVALO_MIN_AVERIA_BATERIA >= TOTAL_INTERVALOS
+                || (long) TOTAL_INTERVALOS - 1 + DURACION_AVERIA_BATERIA > Integer.MAX_VALUE)) {
+            abortar("revisa el inicio y duracion de la averia de bateria");
+        }
+        if (ACTIVAR_TIMEOUT_PRUEBA && (VIVIENDA_TIMEOUT < 1 || VIVIENDA_TIMEOUT > NUM_VIVIENDAS
+                || INTERVALO_TIMEOUT < 0 || INTERVALO_TIMEOUT >= TOTAL_INTERVALOS)) {
+            abortar("vivienda o intervalo de la prueba de timeout fuera del escenario");
+        }
+    }
+
+    private static void validarVentana(String nombre, int inicio, int fin) {
+        if (inicio < 0 || inicio >= fin || fin > TOTAL_INTERVALOS) {
+            abortar("averia " + nombre + " requiere 0 <= inicio < fin <= total_intervalos");
+        }
     }
 
     // --- Utilidades de precision decimal (BigDecimal) ---
@@ -304,22 +387,49 @@ public final class ConfigSimulacion {
         return String.format("%02d:%02d", hh, mm);
     }
 
+    /** Configuracion incorrecta: mensaje claro y fin del programa (nunca se sigue con otro valor). */
+    private static void abortar(String detalle) {
+        System.err.println();
+        System.err.println("[CONFIG][ERROR] Configuracion incorrecta: " + detalle);
+        System.err.println("[CONFIG][ERROR] Corrige escenario.properties o el parametro -D. Simulacion cancelada.");
+        System.err.flush();
+        System.exit(1);
+    }
+
     private static String leerTexto(Properties p, String propJvm, String claveArchivo, String defecto) {
-        if (propJvm != null) {
-            String valJvm = System.getProperty(propJvm);
-            if (valJvm != null) {
-                return valJvm.trim();
-            }
+        String valJvm = System.getProperty(propJvm);
+        if (valJvm != null) {
+            return valJvm.trim();
         }
         return p.getProperty(claveArchivo, defecto).trim();
     }
 
-    private static int leerInt(Properties p, String propJvm, String claveArchivo, int defecto) {
-        String txt = leerTexto(p, propJvm, claveArchivo, "");
-        if (txt.isEmpty()) {
-            return defecto;
+    /** Umbral de venta. El periodo 0 empieza a las 00:00 y cada dia tiene 96 cuartos. */
+    public static int reservaVentaPct(int t) {
+        int base = RESERVA_BATERIA_PCT;
+        if ("FIJA".equals(POLITICA_RESERVA) || base == 100) return base;
+        if (t < 0) return 100;
+        int hora = (t % 96) / 4;
+        if (hora < 7 || hora >= 18) return 100;
+        if (hora < 11) return Math.max(RESERVA_MINIMA_PCT, base - 20);
+        if (hora < 15) return base;
+        return Math.min(100, base + 20);
+    }
+
+    /** Desde las 11, proteger tambien la noche tipica que calcula cada hogar. */
+    public static int reservaPersonalPct(int t, int nochePct) {
+        int base = reservaVentaPct(t);
+        if (!"PREVISION".equals(POLITICA_RESERVA) || t < 0 || t % 96 < 44) return base;
+        return Math.max(base, Math.min(100, nochePct));
+    }
+
+    private static String leerOpcion(Properties p, String propJvm, String claveArchivo, String defecto,
+                                     List<String> validos) {
+        String txt = leerTexto(p, propJvm, claveArchivo, defecto).toUpperCase(Locale.ROOT);
+        if (!validos.contains(txt)) {
+            abortar(claveArchivo + "='" + txt + "' no existe. Valores validos: " + String.join(", ", validos));
         }
-        return Integer.parseInt(txt);
+        return txt;
     }
 
     private static long leerLong(Properties p, String propJvm, String claveArchivo, long defecto) {
@@ -327,7 +437,26 @@ public final class ConfigSimulacion {
         if (txt.isEmpty()) {
             return defecto;
         }
-        return Long.parseLong(txt);
+        try {
+            return Long.parseLong(txt);
+        } catch (NumberFormatException e) {
+            abortar(claveArchivo + "='" + txt + "' no es un numero entero");
+            return defecto;
+        }
+    }
+
+    private static int leerInt(Properties p, String propJvm, String claveArchivo, int defecto) {
+        return leerIntEnRango(p, propJvm, claveArchivo, defecto, Integer.MIN_VALUE, Integer.MAX_VALUE);
+    }
+
+    private static int leerIntEnRango(Properties p, String propJvm, String claveArchivo, int defecto,
+                                      int min, int max) {
+        long valor = leerLong(p, propJvm, claveArchivo, defecto);
+        if (valor < min || valor > max) {
+            abortar(claveArchivo + "=" + valor + " fuera de rango ("
+                    + (max == Integer.MAX_VALUE ? "minimo " + min : "de " + min + " a " + max) + ")");
+        }
+        return (int) valor;
     }
 
     private static double leerDouble(Properties p, String propJvm, String claveArchivo, double defecto) {
@@ -335,13 +464,23 @@ public final class ConfigSimulacion {
         if (txt.isEmpty()) {
             return defecto;
         }
-        return Double.parseDouble(txt.replace(',', '.'));
+        try {
+            double valor = Double.parseDouble(txt.replace(',', '.'));
+            if (!Double.isFinite(valor)) abortar(claveArchivo + " debe ser un numero finito");
+            return valor;
+        } catch (NumberFormatException e) {
+            abortar(claveArchivo + "='" + txt + "' no es un numero");
+            return defecto;
+        }
     }
 
     private static boolean leerBool(Properties p, String propJvm, String claveArchivo, boolean defecto) {
         String txt = leerTexto(p, propJvm, claveArchivo, "");
         if (txt.isEmpty()) {
             return defecto;
+        }
+        if (!"true".equalsIgnoreCase(txt) && !"false".equalsIgnoreCase(txt)) {
+            abortar(claveArchivo + "='" + txt + "' debe ser true o false");
         }
         return Boolean.parseBoolean(txt);
     }

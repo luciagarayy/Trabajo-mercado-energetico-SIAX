@@ -27,23 +27,52 @@ sourceSets {
 }
 
 def propsPermitidas = [
+    'idExperimento',
     'mecanismo',
     'semilla',
     'numViviendas',
     'viviendasPorPlanta',
+    'totalIntervalos', 'factorDemanda', 'desfaseMaxIntervalos',
+    'admisionMs', 'trabajoMs', 'ventanaRondaMs',
+    'precioRedVentaEur',
+    'precioRedCompraEur',
+    'panelesBasePorVivienda',
+    'clima',
+    'porcentajeBaterias',
+    'reservaBatPct', 'politicaReserva',
+    'socInicialPct',
+    'pctPerfilA',
+    'pctPerfilB',
+    'pctPerfilC',
+    'pctPerfilD',
+    'potenciaMaxKw',
+    'limiteFusibleKwh',
     'minIntercambioKwh',
+    'subastaMaxRondas',
+    'limiteParticipantesRonda',
+    'cnpDeadlineMs',
+    'cnpMsPorVendedor',
+    'bilateralMaxRondas',
+    'bilateralMaxParejas',
+    'bilateralPasoEur',
+    'bilateralTimeoutMs',
     'mostrarWeb',
     'puertoWeb',
     'pausaMs',
     'logDetallado',
+    'salirAlFinalizar',
     'averiaBateria',
+    'intervaloMinAveriaBateria',
+    'duracionAveriaBateria',
     'averiaSolar',
+    'intervaloInicioAveriaSolar',
+    'intervaloFinAveriaSolar',
     'averiaPermutador',
+    'intervaloInicioAveriaPermutador',
+    'intervaloFinAveriaPermutador',
     'pruebaTimeout',
-    'potenciaMaxKw',
-    'limiteFusibleKwh',
-    'reservaBatPct',
-    'salirAlFinalizar'
+    'viviendaTimeout',
+    'intervaloTimeout'
 ]
 
 tasks.register('generarJcm', JavaExec) {
@@ -83,4 +112,22 @@ tasks.register('run', JavaExec) {
 
 tasks.named('clean') {
     delete 'bin', 'build', 'log'
+}
+
+// Una sola compilación para el lote. Cada escenario vive en su propia JVM.
+// El fichero de argumentos evita el límite de longitud del comando en Windows.
+tasks.register('prepararLote') {
+    group = 'JaCaMo'
+    description = 'Prepara las clases y bibliotecas de los experimentos'
+    dependsOn 'classes'
+    def runtime = sourceSets.main.runtimeClasspath
+    def destino = layout.buildDirectory.file('siax.args')
+    inputs.files(runtime)
+    outputs.file(destino)
+    doLast {
+        def f = destino.get().asFile
+        f.parentFile.mkdirs()
+        def cp = runtime.asPath.replace(File.separator, '/')
+        f.setText('-classpath\n"' + cp + '"\n', 'UTF-8')
+    }
 }

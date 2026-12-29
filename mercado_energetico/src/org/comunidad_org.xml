@@ -60,14 +60,18 @@
         </group-specification>
     </structural-specification>
 
-    <!-- 2. ESQUEMA FUNCIONAL SECUENCIAL (G1 -> G2 -> G3 -> G4) -->
+    <!-- 2. G1 precede a G3 en cada vivienda. A escala de grupo pueden solaparse. -->
     <functional-specification>
         <scheme id="ciclo_mercado_15m">
             <goal id="completar_intervalo_15m">
                 <plan operator="sequence">
-                    <goal id="fase1_gestion_baterias" />
-                    <goal id="fase2_calculo_balances" />
-                    <goal id="fase3_intercambio_interno" />
+                    <goal id="actividad_mercado">
+                        <plan operator="parallel">
+                            <goal id="fase1_gestion_baterias" type="achievement" />
+                            <goal id="fase2_calculo_balances" />
+                            <goal id="fase3_intercambio_interno" type="achievement" />
+                        </plan>
+                    </goal>
                     <goal id="fase4_liquidacion_red" />
                 </plan>
             </goal>

@@ -5,6 +5,8 @@ import cartago.OPERATION;
 import cartago.OpFeedbackParam;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Artefacto RedYPrecios: expone las tarifas fijas en EUR/kWh ([0.05, 0.20])
@@ -16,6 +18,9 @@ public class RedYPrecios extends Artifact {
     private double precioCompraEur;
     private BigDecimal energiaCompradaRedKwh = BigDecimal.ZERO;
     private BigDecimal energiaVertidaRedKwh = BigDecimal.ZERO;
+
+    // Viviendas ya liquidadas ("periodo_vivienda"): impide cobrar dos veces el mismo periodo
+    private final Map<String, Double> liquidaciones = new HashMap<>();
 
     void init() {
         precioVentaEur = ConfigSimulacion.PRECIO_RED_VENTA_EUR;
@@ -40,10 +45,26 @@ public class RedYPrecios extends Artifact {
     /**
      * Liquida un saldo residual en kWh y devuelve el importe en EUR (5 decimales):
      * positivo = ingreso por vertido, negativo = gasto por compra a red.
+     * Solo puede liquidar el gestor, y una unica vez por vivienda y periodo (okOut=false si no).
      */
     @OPERATION
-    public void liquidarResidual(int idVivienda, double saldoResidualKwh, OpFeedbackParam<Double> importeEurOut) {
+    public void liquidarResidual(int intervalo, int idVivienda, double saldoResidualKwh,
+                                 OpFeedbackParam<Double> importeEurOut, OpFeedbackParam<Boolean> okOut) {
+        okOut.set(false);
+        importeEurOut.set(0.0);
+        if (!"gestor_comunidad".equals(getOpUserName()) || intervalo < 0
+                || intervalo >= ConfigSimulacion.TOTAL_INTERVALOS || idVivienda < 1
+                || idVivienda > ConfigSimulacion.NUM_VIVIENDAS || !Double.isFinite(saldoResidualKwh)) {
+            log("[LIQUIDACION] Llamante, periodo, vivienda o saldo incorrecto");
+            return;
+        }
+        String clave = intervalo + "_" + idVivienda;
         double saldo = ConfigSimulacion.redondearKwh(saldoResidualKwh);
+        Double anterior = liquidaciones.putIfAbsent(clave, saldo);
+        if (anterior != null) {
+            log("[LIQUIDACION] " + clave + (anterior == saldo ? " repetida" : " con saldo contradictorio"));
+            return;
+        }
         double importeEur = 0.0;
         if (saldo > ConfigSimulacion.EPS_KWH) {
             energiaVertidaRedKwh = energiaVertidaRedKwh.add(BigDecimal.valueOf(saldo));
@@ -54,6 +75,7 @@ public class RedYPrecios extends Artifact {
             importeEur = -ConfigSimulacion.calcularEur(deficit, precioCompraEur);
         }
         importeEurOut.set(importeEur);
+        okOut.set(true);
     }
 
     @OPERATION

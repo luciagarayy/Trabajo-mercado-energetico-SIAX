@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -52,17 +53,30 @@ public class RecolectorMetricas extends Artifact {
     private long totalCharsACL = 0L;
     private int totalAcuerdosOk = 0;
     private int totalRechazos = 0;
+    private int totalAvisosBarrera = 0;
     private final Map<String, Integer> rechazosPorMotivo = new HashMap<String, Integer>();
+
+    /** Diferencia maxima (kWh) admitida al comprobar que las cuentas de energia cuadran. */
+    private static final BigDecimal TOLERANCIA_BALANCE_KWH = new BigDecimal("0.001");
 
     private long sumaTiemposMs = 0L;
     private int maxTiempoMs = 0;
     private int intervalosCerrados = 0;
+    private int admitidas, cortes, parciales;
+    private volatile String estadoEjecucion = "EN_CURSO";
+    private String rutaResumen = ConfigSimulacion.RUTA_CSV_RESUMEN;
+    private boolean enPausa, paso;
+    private BigDecimal errorWeb;
+    private final ReferenciaSinMercado referencia = new ReferenciaSinMercado(ConfigSimulacion.NUM_VIVIENDAS);
+    private boolean lecturaInvalida;
+    private int timeoutsBilaterales;
 
     // --- Datos por vivienda (1..N) ---
     private String[] perfilPorViv;
     private int[] plantaPorViv;
     private int[] panelesPorViv;
     private boolean[] tieneBatPorViv;
+    private int[] nochePct;
     private double[] capBatPorVivKwh;
     private double[] socPorVivKwh;
     private boolean[] batAveriadaPorViv;
@@ -76,6 +90,8 @@ public class RecolectorMetricas extends Artifact {
 
     private BigDecimal[] consumoPorVivKwh;
     private BigDecimal[] generacionPorVivKwh;
+    private BigDecimal[] compraRedPorVivKwh;
+    private BigDecimal[] vertidoPorVivKwh;
     private BigDecimal[] gastoPorVivEur;
     private BigDecimal[] ingresoPorVivEur;
     private BigDecimal[] ahorroPorVivEur;
@@ -128,6 +144,7 @@ public class RecolectorMetricas extends Artifact {
         plantaPorViv = new int[n + 1];
         panelesPorViv = new int[n + 1];
         tieneBatPorViv = new boolean[n + 1];
+        nochePct = new int[n + 1];
         capBatPorVivKwh = new double[n + 1];
         socPorVivKwh = new double[n + 1];
         batAveriadaPorViv = new boolean[n + 1];
@@ -141,6 +158,8 @@ public class RecolectorMetricas extends Artifact {
 
         consumoPorVivKwh = new BigDecimal[n + 1];
         generacionPorVivKwh = new BigDecimal[n + 1];
+        compraRedPorVivKwh = new BigDecimal[n + 1];
+        vertidoPorVivKwh = new BigDecimal[n + 1];
         gastoPorVivEur = new BigDecimal[n + 1];
         ingresoPorVivEur = new BigDecimal[n + 1];
         ahorroPorVivEur = new BigDecimal[n + 1];
@@ -152,13 +171,15 @@ public class RecolectorMetricas extends Artifact {
             p2pSaleVivKwh[i] = zeroKwh();
             consumoPorVivKwh[i] = zeroKwh();
             generacionPorVivKwh[i] = zeroKwh();
+            compraRedPorVivKwh[i] = zeroKwh();
+            vertidoPorVivKwh[i] = zeroKwh();
             gastoPorVivEur[i] = zeroEur();
             ingresoPorVivEur[i] = zeroEur();
             ahorroPorVivEur[i] = zeroEur();
         }
 
         bufferCsv.append("intervalo,hora,mecanismo,semilla,n_viviendas,consumo_kwh,casable_max_kwh,")
-                 .append("energia_p2p_kwh,gasto_eur,ingreso_eur,ahorro_eur,mensajes_acl,")
+                 .append("energia_p2p_kwh,gasto_eur,ingreso_eur,margen_p2p_eur,mensajes_acl,")
                  .append("rechazos,gini_acumulado,tiempo_ms\n");
 
         abrirArchivoLog();
@@ -171,9 +192,11 @@ public class RecolectorMetricas extends Artifact {
 
     @OPERATION
     public void registrarVivienda(int idVivienda, String perfil, int planta, int paneles,
-                                  boolean tieneBat, double capBatKwh, double socInicialKwh) {
+                                  boolean tieneBat, double capBatKwh, double socInicialKwh, int reservaNoche) {
         synchronized (lockWeb) {
             if (idVivienda >= 1 && idVivienda <= ConfigSimulacion.NUM_VIVIENDAS) {
+                nochePct[idVivienda] = reservaNoche;
+                referencia.alta(idVivienda, capBatKwh, socInicialKwh);
                 perfilPorViv[idVivienda] = perfil;
                 plantaPorViv[idVivienda] = planta;
                 panelesPorViv[idVivienda] = paneles;
@@ -189,7 +212,7 @@ public class RecolectorMetricas extends Artifact {
                     + " | bateria=" + (tieneBat
                             ? (ConfigSimulacion.formatearKwh(socInicialKwh) + "/"
                                     + ConfigSimulacion.formatearKwh(capBatKwh) + " kWh")
-                            : "NO"));
+                            : "NO") + " | prevision_noche_pct=" + reservaNoche);
         }
     }
 
@@ -212,6 +235,11 @@ public class RecolectorMetricas extends Artifact {
         synchronized (lockWeb) {
             intervaloVista = intervalo;
             faseVista = "INICIO";
+            admitidas = cortes = 0;
+            balanceComVistaKwh = 0;
+            java.util.Arrays.fill(genIntervaloVivKwh, 0);
+            java.util.Arrays.fill(demIntervaloVivKwh, 0);
+            java.util.Arrays.fill(balIntervaloVivKwh, 0);
             climaVista = clima;
             solarAveriadaVista = solarAv;
             permAveriadoVista = permAv;
@@ -225,6 +253,19 @@ public class RecolectorMetricas extends Artifact {
             escribirLog("[PERIODO t=" + (intervalo + 1) + "/" + ConfigSimulacion.TOTAL_INTERVALOS
                     + " (" + ConfigSimulacion.formatearHora(intervalo)
                     + ")] Clima=" + clima + " | SolarAv=" + solarAv + " | PermAv=" + permAv);
+        }
+    }
+
+    @OPERATION
+    public void registrarCobertura(int t, int cantidad, int rondas) {
+        synchronized (lockWeb) {
+            if (t != intervaloVista || !"gestor_comunidad".equals(getOpUserName()) || admitidas != 0) return;
+            admitidas = cantidad;
+            cortes = rondas;
+            if (cantidad != ConfigSimulacion.NUM_VIVIENDAS) {
+                parciales++;
+                registrarEventoLog("[COBERTURA] t=" + (t + 1) + " " + cantidad + "/" + ConfigSimulacion.NUM_VIVIENDAS);
+            }
         }
     }
 
@@ -272,9 +313,16 @@ public class RecolectorMetricas extends Artifact {
         double bal = ConfigSimulacion.redondearKwh(balKwh);
         synchronized (lockWeb) {
             if (idVivienda >= 1 && idVivienda <= ConfigSimulacion.NUM_VIVIENDAS) {
+                if (lecturasWeb.get(idVivienda)) {
+                    lecturaInvalida = true;
+                    failed("lectura de energia repetida en el periodo");
+                    return;
+                }
                 genIntervaloVivKwh[idVivienda] = genBD.doubleValue();
                 demIntervaloVivKwh[idVivienda] = demBD.doubleValue();
                 balIntervaloVivKwh[idVivienda] = bal;
+                lecturasWeb.set(idVivienda);
+                referencia.paso(idVivienda, genBD.subtract(demBD));
                 generacionPorVivKwh[idVivienda] = generacionPorVivKwh[idVivienda].add(genBD);
                 consumoPorVivKwh[idVivienda] = consumoPorVivKwh[idVivienda].add(demBD);
                 generacionTotalKwh = generacionTotalKwh.add(genBD);
@@ -347,7 +395,7 @@ public class RecolectorMetricas extends Artifact {
                 + " | q=" + ConfigSimulacion.formatearKwh(q) + " kWh"
                 + " | p=" + ConfigSimulacion.formatearEur(p) + " EUR/kWh"
                 + " | importe=" + ConfigSimulacion.formatearEur(importeEur) + " EUR"
-                + " (ahorro V=" + ConfigSimulacion.formatearEur(uVend)
+                + " (margen V=" + ConfigSimulacion.formatearEur(uVend)
                 + ", C=" + ConfigSimulacion.formatearEur(uComp) + ")";
         escribirLog(linea);
         anadirEventoWeb(linea);
@@ -378,6 +426,15 @@ public class RecolectorMetricas extends Artifact {
     public void registrarLiquidacionRed(int idVivienda, double saldoKwh, double importeEur) {
         BigDecimal impBD = ConfigSimulacion.redondearEurBD(BigDecimal.valueOf(importeEur));
         synchronized (lockWeb) {
+            if (webActiva) {
+                // Se mide la energia liquidada, sin reconstruirla a partir de euros redondeados.
+                BigDecimal saldo = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(saldoKwh));
+                if (saldo.signum() < 0) {
+                    compraRedPorVivKwh[idVivienda] = compraRedPorVivKwh[idVivienda].subtract(saldo);
+                } else {
+                    vertidoPorVivKwh[idVivienda] = vertidoPorVivKwh[idVivienda].add(saldo);
+                }
+            }
             if (impBD.signum() > 0) {
                 ingresoPorVivEur[idVivienda] = ingresoPorVivEur[idVivienda].add(impBD);
                 ingresoTotalEur = ingresoTotalEur.add(impBD);
@@ -397,6 +454,68 @@ public class RecolectorMetricas extends Artifact {
         }
     }
 
+    // /estado incluye todos los cierres de esta ejecucion. Solo se conserva la ultima
+    // foto acumulada por casa. Coste de almacenamiento O(periodos + viviendas).
+    private final StringBuilder serieWeb = new StringBuilder();
+    private final java.util.BitSet lecturasWeb = new java.util.BitSet();
+    private String resumenWeb = "\"viviendas\":[]";
+    private BigDecimal solarCerrada = zeroKwh(), compraCerrada = zeroKwh(), vertidoCerrado = zeroKwh();
+
+    /** Se invoca bajo lockWeb, antes de reiniciar los contadores del periodo. */
+    private void guardarCierreWeb(int t) {
+        BigDecimal compra = zeroKwh(), vertido = zeroKwh();
+        int deficit = 0, excedente = 0;
+        StringBuilder foto = new StringBuilder("\"viviendas\":[");
+        for (int i = 1; i <= ConfigSimulacion.NUM_VIVIENDAS; i++) {
+            // Una lectura ausente no equivale a equilibrio ni hereda el saldo anterior.
+            if (lecturasWeb.get(i)) {
+                if (balIntervaloVivKwh[i] < 0) deficit++;
+                if (balIntervaloVivKwh[i] > 0) excedente++;
+            }
+            compra = compra.add(compraRedPorVivKwh[i]);
+            vertido = vertido.add(vertidoPorVivKwh[i]);
+            if (i > 1) foto.append(',');
+            foto.append("{\"id\":").append(i)
+                .append(",\"genKwh\":").append(generacionPorVivKwh[i])
+                .append(",\"demKwh\":").append(consumoPorVivKwh[i])
+                .append(",\"compraRed\":").append(compraRedPorVivKwh[i])
+                .append(",\"vertido\":").append(vertidoPorVivKwh[i])
+                .append(",\"socKwh\":").append(ConfigSimulacion.formatearKwh(socPorVivKwh[i]))
+                .append(",\"p2pEntraKwh\":").append(p2pEntraVivKwh[i])
+                .append(",\"p2pSaleKwh\":").append(p2pSaleVivKwh[i])
+                .append(",\"gastoEur\":").append(gastoPorVivEur[i])
+                .append(",\"ingresoEur\":").append(ingresoPorVivEur[i])
+                .append(",\"ahorroEur\":").append(ahorroPorVivEur[i]).append('}');
+        }
+        resumenWeb = foto.append("],\"acuerdos\":").append(totalAcuerdosOk)
+                .append(",\"p2p\":").append(energiaP2PTotalKwh)
+                .append(",\"coste\":").append(gastoTotalEur.subtract(ingresoTotalEur))
+                .append(",\"margen\":").append(ahorroTotalEur)
+                .append(",\"solar\":").append(generacionTotalKwh)
+                .append(",\"demanda\":").append(consumoTotalKwh)
+                .append(",\"compraRed\":").append(compra)
+                .append(",\"vertido\":").append(vertido).toString();
+
+        if (serieWeb.length() > 0) serieWeb.append(',');
+        serieWeb.append("{\"t\":").append(t)
+                .append(",\"solar\":").append(generacionTotalKwh.subtract(solarCerrada))
+                .append(",\"demanda\":").append(consumoIntervaloKwh)
+                .append(",\"compraRed\":").append(compra.subtract(compraCerrada))
+                .append(",\"vertido\":").append(vertido.subtract(vertidoCerrado))
+                .append(",\"p2p\":").append(p2pIntervaloKwh)
+                .append(",\"casable\":").append(casableIntervaloKwh)
+                .append(",\"admitidas\":").append(admitidas)
+                .append(",\"cortes\":").append(cortes)
+                .append(",\"lecturas\":").append(lecturasWeb.cardinality())
+                .append(",\"deficit\":").append(deficit)
+                .append(",\"excedente\":").append(excedente)
+                .append(",\"coste\":").append(gastoIntervaloEur.subtract(ingresoIntervaloEur))
+                .append(",\"margen\":").append(ahorroIntervaloEur).append('}');
+        solarCerrada = generacionTotalKwh;
+        compraCerrada = compra;
+        vertidoCerrado = vertido;
+    }
+
     /** Contabiliza mensajes ACL midiendo caracteres del contenido serializado (.term2string). */
     @OPERATION
     public void registrarMensajeACL(int charsContenido) {
@@ -412,8 +531,21 @@ public class RecolectorMetricas extends Artifact {
     /** Evento importante: va al log en disco y al panel de eventos de la web. */
     @OPERATION
     public void registrarEventoLog(String texto) {
+        if (texto.startsWith("[TIMEOUT BILATERAL]")) timeoutsBilaterales++;
         escribirLog(texto);
         anadirEventoWeb(texto);
+    }
+
+    /** Alguien no termino a tiempo en una barrera: va siempre al log y se cuenta en el resumen. */
+    @OPERATION
+    public void registrarAvisoBarrera(String texto) {
+        synchronized (lockWeb) {
+            totalAvisosBarrera++;
+        }
+        String linea = "[AVISO BARRERA] " + texto;
+        escribirLog(linea);
+        anadirEventoWeb(linea);
+        log(linea);
     }
 
     /** Detalle fino de cada agente: solo se escribe al fichero .log si log_detallado=true. */
@@ -453,6 +585,9 @@ public class RecolectorMetricas extends Artifact {
                     gini,
                     duracionMs));
 
+            if (lecturasWeb.cardinality() != admitidas || intervalo != intervalosCerrados - 1) lecturaInvalida = true;
+            if (webActiva) guardarCierreWeb(intervalo);
+            lecturasWeb.clear();
             p2pIntervaloKwh = zeroKwh();
             casableIntervaloKwh = zeroKwh();
             consumoIntervaloKwh = zeroKwh();
@@ -466,38 +601,33 @@ public class RecolectorMetricas extends Artifact {
 
     @OPERATION
     public void esperarPausaWeb() {
-        while (true) {
-            boolean estaPausado;
-            boolean cerrar;
-            synchronized (lockWeb) {
-                estaPausado = pausado;
-                cerrar = cerrarSolicitado;
-            }
-            if (!estaPausado || cerrar) {
-                break;
-            }
-            try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-        int pausa;
+        if (!webActiva) return;
+        // La pausa afecta a la frontera del periodo, nunca a una reserva en curso.
         synchronized (lockWeb) {
-            pausa = pausaMsActual;
-        }
-        if (pausa > 0) {
+            long inicio = System.nanoTime();
             try {
-                Thread.sleep(pausa);
+                while (!cerrarSolicitado) {
+                    if (pausado) {
+                        enPausa = true;
+                        if (paso) break;
+                        lockWeb.wait();
+                    } else {
+                        long pendiente = pausaMsActual - (System.nanoTime() - inicio) / 1_000_000L;
+                        if (pendiente <= 0) break;
+                        lockWeb.wait(pendiente);
+                    }
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            } finally {
+                enPausa = paso = false;
             }
         }
     }
 
     @OPERATION
-    public void finalizarYExportar(double compradaRedKwh, double vertidaRedKwh) {
+    public void finalizarYExportar(double compradaRedKwh, double vertidaRedKwh,
+                                   double cargaInicialBatKwh, double cargaFinalBatKwh, double perdidasCargaKwh) {
         double gini;
         double eficienciaPct;
         double autosufPct;
@@ -506,6 +636,10 @@ public class RecolectorMetricas extends Artifact {
         double tiempoMedioMs;
         BigDecimal compRedBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(compradaRedKwh));
         BigDecimal vertRedBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(vertidaRedKwh));
+        BigDecimal cargaIniBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(cargaInicialBatKwh));
+        BigDecimal cargaFinBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(cargaFinalBatKwh));
+        BigDecimal perdidasBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(perdidasCargaKwh));
+        BigDecimal errorBalance;
         BigDecimal ahorroFinal;
         BigDecimal gastoFinal;
         BigDecimal ingresoFinal;
@@ -519,14 +653,36 @@ public class RecolectorMetricas extends Artifact {
         String[] letras = { "A", "B", "C", "D" };
 
         synchronized (lockWeb) {
-            simulacionTerminada = true;
-            faseVista = "FIN_SIMULACION";
+            faseVista = "EXPORTANDO";
 
             gini = calcularGiniSinLock();
             genTotalFinal = generacionTotalKwh;
             consTotalFinal = consumoTotalKwh;
             casableTotalFinal = energiaCasableMaxKwh;
             p2pTotalFinal = energiaP2PTotalKwh;
+
+            // Lo que entra (sol, red, carga inicial) menos lo que sale (consumo, vertido, carga final, perdidas)
+            errorBalance = genTotalFinal.add(compRedBD).add(cargaIniBD)
+                    .subtract(consTotalFinal).subtract(vertRedBD).subtract(cargaFinBD).subtract(perdidasBD);
+
+            errorWeb = errorBalance;
+            if (lecturaInvalida || intervalosCerrados != ConfigSimulacion.TOTAL_INTERVALOS || totalAvisosBarrera > 0) {
+                estadoEjecucion = "INCOMPLETA";
+            } else if (errorBalance.abs().compareTo(TOLERANCIA_BALANCE_KWH) > 0) {
+                estadoEjecucion = "DESCUADRE";
+            } else if (parciales > 0) {
+                estadoEjecucion = "COBERTURA_PARCIAL";
+            } else if (ConfigSimulacion.ACTIVAR_TIMEOUT_PRUEBA || ConfigSimulacion.ACTIVAR_AVERIA_BATERIA_ENTREGA
+                    || ConfigSimulacion.ACTIVAR_AVERIA_SOLAR || ConfigSimulacion.ACTIVAR_AVERIA_PERMUTADOR) {
+                estadoEjecucion = "PRUEBA_FALLO";
+            } else {
+                estadoEjecucion = "COMPLETA";
+            }
+            if ("COMPLETA".equals(estadoEjecucion) && "SIN_MERCADO".equals(ConfigSimulacion.MECANISMO_ACTIVO)
+                    && !referencia.coincide(compRedBD, vertRedBD, cargaFinBD, gastoTotalEur.subtract(ingresoTotalEur))) {
+                estadoEjecucion = "REFERENCIA_INCONSISTENTE";
+            }
+            if (!"COMPLETA".equals(estadoEjecucion)) rutaResumen = "resultados/resumen_excluidas.csv";
 
             eficienciaPct = (casableTotalFinal.signum() > 0)
                     ? (p2pTotalFinal.doubleValue() * 100.0) / casableTotalFinal.doubleValue() : 0.0;
@@ -561,7 +717,7 @@ public class RecolectorMetricas extends Artifact {
         }
 
         log("==========================================================================");
-        log("RESUMEN FINAL - MECANISMO: " + ConfigSimulacion.MECANISMO_ACTIVO
+        log("RESUMEN FINAL - EXPERIMENTO: " + ConfigSimulacion.ID_EXPERIMENTO + " | MECANISMO: " + ConfigSimulacion.MECANISMO_ACTIVO
                 + " | N=" + ConfigSimulacion.NUM_VIVIENDAS
                 + " | Viv/planta=" + ConfigSimulacion.VIVIENDAS_POR_PLANTA
                 + " | Semilla=" + ConfigSimulacion.SEMILLA_ALEATORIA);
@@ -573,16 +729,20 @@ public class RecolectorMetricas extends Artifact {
                 p2pTotalFinal.toPlainString(), eficienciaPct));
         log("Compra red / Vertido red      : " + compRedBD.toPlainString() + " kWh / "
                 + vertRedBD.toPlainString() + " kWh");
+        log("Baterias inicial / final      : " + cargaIniBD.toPlainString() + " kWh / "
+                + cargaFinBD.toPlainString() + " kWh (perdidas de carga: " + perdidasBD.toPlainString() + " kWh)");
+        log("Error de balance energetico   : " + errorBalance.toPlainString() + " kWh");
+        log("Avisos de barrera             : " + totalAvisosBarrera);
         log(String.format(Locale.US, "Autosuficiencia comunitaria   : %.2f %%", autosufPct));
         log("Gasto / Ingreso / Neto        : "
                 + ConfigSimulacion.formatearEur(gastoFinal) + " / "
                 + ConfigSimulacion.formatearEur(ingresoFinal) + " / "
                 + (netoFinal.signum() >= 0 ? "+" : "") + ConfigSimulacion.formatearEur(netoFinal) + " EUR");
-        log(String.format(Locale.US, "Ahorro total frente a red     : %s EUR (%s EUR | Vend %.1f%% / Comp %.1f%%)",
+        log(String.format(Locale.US, "Margen P2P sobre tarifas     : %s EUR (%s EUR | Vend %.1f%% / Comp %.1f%%)",
                 ConfigSimulacion.formatearEur(ahorroFinal),
                 ConfigSimulacion.formatearEurResumen(ahorroFinal),
                 pctVend, pctComp));
-        log(String.format(Locale.US, "Indice de Gini (ahorros)      : %.4f", gini));
+        log(String.format(Locale.US, "Indice de Gini (margenes)      : %.4f", gini));
         log(String.format(Locale.US, "Acuerdos OK / Rechazos        : %d / %d %s",
                 totalAcuerdosOk, totalRechazos, rechazosPorMotivo.toString()));
         log(String.format(Locale.US, "Mensajes ACL                  : %d (%d chars serializados)",
@@ -595,16 +755,34 @@ public class RecolectorMetricas extends Artifact {
         }
         log("==========================================================================");
 
+        if ("COMPLETA".equals(estadoEjecucion)) {
+            log("[CONTROL] Coste sin mercado=" + referencia.coste() + " EUR | diferencia de factura="
+                + referencia.coste().add(netoFinal) + " EUR | delta de carga final="
+                + cargaFinBD.subtract(referencia.carga()) + " kWh");
+        }
+        if (errorBalance.abs().compareTo(TOLERANCIA_BALANCE_KWH) > 0) {
+            String aviso = "[AVISO BALANCE] Las cuentas de energia no cuadran: error_balance_kwh="
+                    + errorBalance.toPlainString();
+            escribirLog(aviso);
+            log(aviso);
+        }
+
         exportarCsvIntervalos();
+        escribirLog("[CIERRE] " + estadoEjecucion);
         exportarResumenComparativo(
                 p2pTotalFinal, eficienciaPct, autosufPct, compRedBD, vertRedBD,
-                ahorroFinal, netoFinal, gini, pctVend, pctComp, tiempoMedioMs, mediaPerfil);
+                ahorroFinal, netoFinal, gini, pctVend, pctComp, tiempoMedioMs, mediaPerfil,
+                cargaIniBD, cargaFinBD, perdidasBD, errorBalance);
 
-        escribirLog("FIN SIMULACION. Resumen guardado en " + ConfigSimulacion.RUTA_CSV_RESUMEN);
+        escribirLog("FIN SIMULACION. Estado " + estadoEjecucion + " | destino " + rutaResumen);
+        synchronized (lockWeb) {
+            simulacionTerminada = true;
+            faseVista = "FIN_SIMULACION";
+        }
         if (logWriter != null) {
             logWriter.close();
         }
-        anadirEventoWeb("=== SIMULACION TERMINADA | Ahorro: "
+        anadirEventoWeb("=== SIMULACION TERMINADA | Margen P2P: "
                 + ConfigSimulacion.formatearEur(ahorroFinal) + " EUR ===");
     }
 
@@ -650,7 +828,8 @@ public class RecolectorMetricas extends Artifact {
             }
             logWriter = new PrintWriter(
                     new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8));
-            escribirLog("INICIO SIMULACION | mecanismo=" + ConfigSimulacion.MECANISMO_ACTIVO
+            escribirLog("INICIO SIMULACION | experimento=" + ConfigSimulacion.ID_EXPERIMENTO
+                    + " | mecanismo=" + ConfigSimulacion.MECANISMO_ACTIVO
                     + " | N=" + ConfigSimulacion.NUM_VIVIENDAS
                     + " | viv/planta=" + ConfigSimulacion.VIVIENDAS_POR_PLANTA
                     + " | semilla=" + ConfigSimulacion.SEMILLA_ALEATORIA
@@ -686,32 +865,83 @@ public class RecolectorMetricas extends Artifact {
         try (PrintWriter pw = new PrintWriter(
                 new OutputStreamWriter(new FileOutputStream(archivo), StandardCharsets.UTF_8))) {
             pw.print(bufferCsv.toString());
+            if (pw.checkError()) throw new IOException("Escritura incompleta de " + archivo);
             log("[METRICAS] CSV por intervalos: " + archivo.getPath());
         } catch (IOException e) {
+            estadoEjecucion = "ERROR_CSV";
+            rutaResumen = "resultados/resumen_excluidas.csv";
             log("[ERROR] No se pudo escribir CSV: " + e.getMessage());
         }
+    }
+
+    private BigDecimal ahorroConCarga(BigDecimal beneficio, BigDecimal carga) {
+        BigDecimal inventario = carga.subtract(referencia.carga())
+                .multiply(BigDecimal.valueOf(ConfigSimulacion.PRECIO_RED_COMPRA_EUR));
+        return ConfigSimulacion.redondearEurBD(referencia.coste().add(beneficio).add(inventario));
+    }
+
+    private static final String CABECERA_RESUMEN =
+            "id_experimento,mecanismo,n_viviendas,semilla,energia_p2p_kwh,eficiencia_pct,autosuficiencia_pct,"
+            + "compra_red_kwh,vertido_red_kwh,margen_p2p_eur,beneficio_neto_eur,gini,"
+            + "pct_vendedores,pct_compradores,acuerdos_ok,rechazos,mensajes_acl,chars_acl,"
+            + "tiempo_medio_ms,margen_medio_A,margen_medio_B,margen_medio_C,margen_medio_D,"
+            + "carga_inicial_baterias_kwh,carga_final_baterias_kwh,perdidas_carga_kwh,error_balance_kwh,"
+            + "avisos_barrera,clima,pct_perfil_A,pct_perfil_B,pct_perfil_C,pct_perfil_D,"
+            + "porcentaje_baterias,subasta_max_rondas,limite_participantes_ronda,"
+            + "estado,periodos_cerrados,periodos_parciales,admision_ms,trabajo_ms,ventana_ronda_ms,"
+            + "paneles_base,reserva_base_pct,soc_inicial_pct,minimo_kwh,tarifa_venta,tarifa_compra,emax_kwh,fusible_kwh,"
+            + "factor_demanda,desfase_max_intervalos,viviendas_por_planta,intervalos_previstos,solar_kwh,consumo_kwh,"
+            + "coste_neto_eur,compra_referencia_kwh,vertido_referencia_kwh,coste_referencia_eur,ahorro_vs_sin_mercado_eur,"
+            + "carga_referencia_kwh,delta_carga_final_kwh,timeouts_bilaterales,timeout_bilateral_ms,cnp_deadline_ms,politica_reserva,ahorro_con_carga_a_tarifa_eur";
+
+    /**
+     * Si el resumen existente es de una version con otras columnas, lo renombra (sin borrarlo)
+     * para no mezclar filas que no corresponden con la cabecera.
+     */
+    private boolean apartarResumenAntiguo(File comp) {
+        if (!comp.isFile()) return true;
+        try {
+            String cabecera;
+            try (BufferedReader br = Files.newBufferedReader(comp.toPath(), StandardCharsets.UTF_8)) {
+                cabecera = br.readLine();
+            }
+            if (!CABECERA_RESUMEN.equals(cabecera)) {
+                File antiguo = new File(comp.getParentFile(),
+                        "resumen_comparativo_anterior_" + System.currentTimeMillis() + ".csv");
+                Files.move(comp.toPath(), antiguo.toPath());
+                log("[METRICAS] Se conserva la tabla anterior en " + antiguo.getPath());
+            }
+        } catch (IOException e) {
+            log("[ERROR] No se pudo revisar la cabecera del resumen: " + e.getMessage());
+            return false;
+        }
+        return true;
     }
 
     private void exportarResumenComparativo(
             BigDecimal p2pTotalKwh, double eficienciaPct, double autosufPct,
             BigDecimal compradaRedKwh, BigDecimal vertidaRedKwh,
             BigDecimal ahorroEur, BigDecimal netoEur, double gini,
-            double pctVend, double pctComp, double tiempoMedioMs, BigDecimal[] mediaPerfil) {
-        File comp = new File(ConfigSimulacion.RUTA_CSV_RESUMEN);
+            double pctVend, double pctComp, double tiempoMedioMs, BigDecimal[] mediaPerfil,
+            BigDecimal cargaIniKwh, BigDecimal cargaFinKwh, BigDecimal perdidasKwh, BigDecimal errorBalanceKwh) {
+        File comp = new File(rutaResumen);
         if (comp.getParentFile() != null) {
             comp.getParentFile().mkdirs();
+        }
+        if (!apartarResumenAntiguo(comp)) {
+            estadoEjecucion = "ERROR_RESUMEN";
+            return;
         }
         boolean existe = comp.exists();
         try (PrintWriter pw = new PrintWriter(
                 new OutputStreamWriter(new FileOutputStream(comp, true), StandardCharsets.UTF_8))) {
             if (!existe) {
-                pw.println("mecanismo,n_viviendas,semilla,energia_p2p_kwh,eficiencia_pct,autosuficiencia_pct,"
-                        + "compra_red_kwh,vertido_red_kwh,ahorro_total_eur,beneficio_neto_eur,gini,"
-                        + "pct_vendedores,pct_compradores,acuerdos_ok,rechazos,mensajes_acl,chars_acl,"
-                        + "tiempo_medio_ms,ahorro_medio_A,ahorro_medio_B,ahorro_medio_C,ahorro_medio_D");
+                pw.println(CABECERA_RESUMEN);
             }
             pw.printf(Locale.US,
-                    "%s,%d,%d,%s,%.2f,%.2f,%s,%s,%s,%s,%.4f,%.2f,%.2f,%d,%d,%d,%d,%.2f,%s,%s,%s,%s%n",
+                    "%s,%s,%d,%d,%s,%.2f,%.2f,%s,%s,%s,%s,%.4f,%.2f,%.2f,%d,%d,%d,%d,%.2f,%s,%s,%s,%s,"
+                            + "%s,%s,%s,%s,%d,%s,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,%s,%s,%s,",
+                    ConfigSimulacion.ID_EXPERIMENTO,
                     ConfigSimulacion.MECANISMO_ACTIVO,
                     ConfigSimulacion.NUM_VIVIENDAS,
                     ConfigSimulacion.SEMILLA_ALEATORIA,
@@ -733,10 +963,47 @@ public class RecolectorMetricas extends Artifact {
                     ConfigSimulacion.formatearEur(mediaPerfil[0]),
                     ConfigSimulacion.formatearEur(mediaPerfil[1]),
                     ConfigSimulacion.formatearEur(mediaPerfil[2]),
-                    ConfigSimulacion.formatearEur(mediaPerfil[3]));
+                    ConfigSimulacion.formatearEur(mediaPerfil[3]),
+                    cargaIniKwh.toPlainString(),
+                    cargaFinKwh.toPlainString(),
+                    perdidasKwh.toPlainString(),
+                    errorBalanceKwh.toPlainString(),
+                    totalAvisosBarrera,
+                    ConfigSimulacion.CLIMA_SIMULACION,
+                    ConfigSimulacion.PCT_PERFIL_A,
+                    ConfigSimulacion.PCT_PERFIL_B,
+                    ConfigSimulacion.PCT_PERFIL_C,
+                    ConfigSimulacion.PCT_PERFIL_D,
+                    ConfigSimulacion.PORCENTAJE_BATERIAS,
+                    ConfigSimulacion.SUBASTA_MAX_RONDAS,
+                    ConfigSimulacion.LIMITE_PARTICIPANTES_RONDA, estadoEjecucion, intervalosCerrados, parciales,
+                    ConfigSimulacion.ADMISION_MS, ConfigSimulacion.TRABAJO_MS, ConfigSimulacion.VENTANA_RONDA_MS,
+                    ConfigSimulacion.PANELES_BASE_POR_VIVIENDA, ConfigSimulacion.RESERVA_BATERIA_PCT,
+                    ConfigSimulacion.SOC_INICIAL_PCT, ConfigSimulacion.MINIMO_INTERCAMBIO_KWH,
+                    ConfigSimulacion.PRECIO_RED_VENTA_EUR, ConfigSimulacion.PRECIO_RED_COMPRA_EUR,
+                    ConfigSimulacion.E_MAX_INTERVALO_KWH, ConfigSimulacion.LIMITE_FUSIBLE_GG_KWH);
+            pw.print(String.join(",", Double.toString(ConfigSimulacion.FACTOR_DEMANDA),
+                    Integer.toString(ConfigSimulacion.DESFASE_MAX_INTERVALOS), Integer.toString(ConfigSimulacion.VIVIENDAS_POR_PLANTA),
+                    Integer.toString(ConfigSimulacion.TOTAL_INTERVALOS), generacionTotalKwh.toPlainString(),
+                    consumoTotalKwh.toPlainString(), netoEur.negate().toPlainString()) + ",");
+            // Una prueba de fallo o incompleta nunca publica un ahorro comparable.
+            if ("COMPLETA".equals(estadoEjecucion)) {
+                pw.print(String.join(",", referencia.compra().toPlainString(), referencia.vertido().toPlainString(),
+                        referencia.coste().toPlainString(), referencia.coste().add(netoEur).toPlainString(),
+                        referencia.carga().toPlainString(), cargaFinKwh.subtract(referencia.carga()).toPlainString()));
+            } else pw.print(",,,,,");
+            pw.print("," + timeoutsBilaterales + "," + ConfigSimulacion.BILATERAL_TIMEOUT_MS + ","
+                    + ConfigSimulacion.CNP_DEADLINE_MS + "," + ConfigSimulacion.POLITICA_RESERVA + ",");
+            // Sensibilidad al valor terminal, separada de la factura efectivamente pagada.
+            if ("COMPLETA".equals(estadoEjecucion)) {
+                pw.print(ahorroConCarga(netoEur, cargaFinKwh).toPlainString());
+            }
+            pw.println();
+            if (pw.checkError()) throw new IOException("Escritura incompleta de " + comp);
             log("[METRICAS] Fila anadida a: " + comp.getPath());
         } catch (IOException e) {
-            log("[ERROR] No se pudo escribir resumen_comparativo.csv: " + e.getMessage());
+            estadoEjecucion = "ERROR_RESUMEN";
+            log("[ERROR] No se pudo escribir " + comp + ": " + e.getMessage());
         }
     }
 
@@ -780,11 +1047,20 @@ public class RecolectorMetricas extends Artifact {
             servidorWeb.createContext("/", new HttpHandler() {
                 @Override
                 public void handle(HttpExchange ex) throws IOException {
-                    if (!archivoHtml.isFile()) {
+                    String ruta = ex.getRequestURI().getPath();
+                    File pagina;
+                    if ("/".equals(ruta) || "/visor.html".equals(ruta)) pagina = archivoHtml;
+                    else if ("/clasico".equals(ruta) || "/clasico/".equals(ruta)) pagina = new File("visor_clasico.html");
+                    else {
+                        enviarRespuesta(ex, 404, "text/plain; charset=utf-8", "Ruta desconocida");
+                        return;
+                    }
+                    if (!pagina.isFile()) {
                         enviarRespuesta(ex, 404, "text/plain; charset=utf-8", "visor.html no encontrado");
                         return;
                     }
-                    byte[] datos = Files.readAllBytes(archivoHtml.toPath());
+                    byte[] datos = Files.readAllBytes(pagina.toPath());
+                    ex.getResponseHeaders().set("Cache-Control", "no-store");
                     ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
                     ex.sendResponseHeaders(200, datos.length);
                     OutputStream os = ex.getResponseBody();
@@ -807,10 +1083,23 @@ public class RecolectorMetricas extends Artifact {
                     boolean nuevoEstado;
                     synchronized (lockWeb) {
                         pausado = !pausado;
+                        lockWeb.notifyAll();
                         nuevoEstado = pausado;
                     }
                     enviarRespuesta(ex, 200, "text/plain; charset=utf-8", String.valueOf(nuevoEstado));
                 }
+            });
+
+            servidorWeb.createContext("/paso", ex -> {
+                boolean aceptado;
+                synchronized (lockWeb) {
+                    aceptado = enPausa && pausado && !paso && !simulacionTerminada;
+                    if (aceptado) {
+                        paso = true;
+                        lockWeb.notifyAll();
+                    }
+                }
+                enviarRespuesta(ex, aceptado ? 200 : 409, "text/plain", aceptado ? "OK" : "ESPERA");
             });
 
             servidorWeb.createContext("/velocidad", new HttpHandler() {
@@ -824,6 +1113,7 @@ public class RecolectorMetricas extends Artifact {
                             if (ms > 3000) { ms = 3000; }
                             synchronized (lockWeb) {
                                 pausaMsActual = ms;
+                                lockWeb.notifyAll();
                             }
                         } catch (NumberFormatException ignored) {
                         }
@@ -838,6 +1128,7 @@ public class RecolectorMetricas extends Artifact {
                     synchronized (lockWeb) {
                         pausado = false;
                         cerrarSolicitado = true;
+                        lockWeb.notifyAll();
                     }
                     enviarRespuesta(ex, 200, "text/plain; charset=utf-8", "CERRANDO");
                 }
@@ -863,6 +1154,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     private void enviarRespuesta(HttpExchange ex, int codigo, String tipo, String texto) throws IOException {
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
         byte[] bytes = texto.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", tipo);
         ex.sendResponseHeaders(codigo, bytes.length);
@@ -880,6 +1172,14 @@ public class RecolectorMetricas extends Artifact {
             sb.append("{");
             sb.append("\"mecanismo\":\"").append(escaparJson(ConfigSimulacion.MECANISMO_ACTIVO)).append("\",");
             sb.append("\"semilla\":").append(ConfigSimulacion.SEMILLA_ALEATORIA).append(",");
+            sb.append("\"factorDemanda\":").append(ConfigSimulacion.FACTOR_DEMANDA).append(',');
+            if (simulacionTerminada && "COMPLETA".equals(estadoEjecucion)) {
+                sb.append("\"costeSinMercado\":").append(referencia.coste()).append(',');
+                sb.append("\"ahorroVsSinMercado\":").append(referencia.coste().add(ingresoTotalEur).subtract(gastoTotalEur)).append(',');
+                sb.append("\"cargaSinMercado\":").append(referencia.carga()).append(',');
+            }
+            sb.append("\"dia\":{").append(resumenWeb)
+              .append(",\"serie\":[").append(serieWeb).append("]},");
             sb.append("\"numViviendas\":").append(n).append(",");
             sb.append("\"viviendasPorPlanta\":").append(ConfigSimulacion.VIVIENDAS_POR_PLANTA).append(",");
             sb.append("\"numPlantas\":").append(ConfigSimulacion.NUM_PLANTAS).append(",");
@@ -903,6 +1203,14 @@ public class RecolectorMetricas extends Artifact {
             sb.append("\"pausaMs\":").append(pausaMsActual).append(",");
             sb.append("\"terminada\":").append(simulacionTerminada).append(",");
 
+            sb.append("\"idExperimento\":\"").append(escaparJson(ConfigSimulacion.ID_EXPERIMENTO)).append("\",");
+            sb.append("\"estadoEjecucion\":\"").append(estadoEjecucion).append("\",");
+            sb.append("\"acuerdos\":").append(totalAcuerdosOk).append(",");
+            sb.append("\"reservaPct\":").append(ConfigSimulacion.reservaVentaPct(intervaloVista)).append(",");
+            sb.append("\"politicaReserva\":\"").append(ConfigSimulacion.POLITICA_RESERVA).append("\",");
+            sb.append("\"tarifaCompra\":").append(ConfigSimulacion.PRECIO_RED_COMPRA_EUR).append(",");
+            sb.append("\"enPausa\":").append(enPausa).append(",");
+            sb.append("\"errorKwh\":").append(errorWeb == null ? "null" : errorWeb.toPlainString()).append(",");
             sb.append("\"viviendas\":[");
             for (int i = 1; i <= n; i++) {
                 if (i > 1) {
@@ -914,6 +1222,7 @@ public class RecolectorMetricas extends Artifact {
                 sb.append("\"planta\":").append(plantaPorViv[i]).append(",");
                 sb.append("\"paneles\":").append(panelesPorViv[i]).append(",");
                 sb.append("\"tieneBat\":").append(tieneBatPorViv[i]).append(",");
+                sb.append("\"umbralVentaPct\":").append(ConfigSimulacion.reservaPersonalPct(intervaloVista, nochePct[i])).append(",");
                 sb.append("\"capBatKwh\":").append(ConfigSimulacion.formatearKwh(capBatPorVivKwh[i])).append(",");
                 sb.append("\"socKwh\":").append(ConfigSimulacion.formatearKwh(socPorVivKwh[i])).append(",");
                 sb.append("\"batAveriada\":").append(batAveriadaPorViv[i]).append(",");

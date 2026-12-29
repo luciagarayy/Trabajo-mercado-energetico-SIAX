@@ -4,6 +4,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Random;
 
 /**
@@ -14,17 +15,17 @@ public class GeneradorEscenario {
 
     public static void main(String[] args) throws Exception {
         int n = ConfigSimulacion.NUM_VIVIENDAS;
-        if (n < 2) {
-            throw new IllegalArgumentException("num_viviendas debe ser >= 2");
-        }
 
         Random rng = new Random(ConfigSimulacion.SEMILLA_ALEATORIA);
+        // Generador aparte para la ambicion: asi cambiar los porcentajes de perfiles
+        // no altera las valoraciones ni los paneles del resto de viviendas.
+        Random rngAmbicion = new Random(ConfigSimulacion.SEMILLA_ALEATORIA + 1);
 
         // 1. Reparto de perfiles A, B, C, D segun porcentajes
         String[] perfiles = asignarPerfiles(n, rng);
 
         // 2. Asignacion de baterias repartiendo por igual 5.0, 10.0 y 15.0 kWh
-        int numConBateria = Math.min(n, (n * ConfigSimulacion.PORCENTAJE_BATERIAS + 99) / 100);
+        int numConBateria = (int) (((long) n * ConfigSimulacion.PORCENTAJE_BATERIAS + 99) / 100);
         boolean[] tieneBat = new boolean[n + 1];
         double[] capBatKwh = new double[n + 1];
 
@@ -47,6 +48,9 @@ public class GeneradorEscenario {
         out.println("/*");
         out.println(" * FICHERO GENERADO AUTOMATICAMENTE por comunidad.GeneradorEscenario");
         out.println(" * Editar escenario.properties en lugar de tocar este archivo a mano.");
+        out.println(" * Experimento: " + ConfigSimulacion.ID_EXPERIMENTO);
+        out.println(" * Baterias: " + numConBateria + " de " + n + " | Reserva " + ConfigSimulacion.POLITICA_RESERVA + " de base "
+                + ConfigSimulacion.RESERVA_BATERIA_PCT + "% | SoC inicial: " + ConfigSimulacion.SOC_INICIAL_PCT + "%");
         out.println(" * Mecanismo: " + ConfigSimulacion.MECANISMO_ACTIVO
                 + " | Viviendas: " + n
                 + " | Viv/planta: " + ConfigSimulacion.VIVIENDAS_POR_PLANTA
@@ -78,17 +82,20 @@ public class GeneradorEscenario {
             String rolMoise = "perfil_" + letra.toLowerCase();
 
             // Valoraciones privadas fijas y moderadas en EUR/kWh dentro de [pMin..pMax]
-            double vVenta = pMin + 0.02 + (rng.nextInt(4) * 0.01);   // con [0.05..0.20]: 0.07..0.10
-            double vCompra = pMax - 0.05 + (rng.nextInt(4) * 0.01);  // con [0.05..0.20]: 0.15..0.18
+            double paso = (pMax - pMin) / 15.0;
+            double vVenta = pMin + (2 + rng.nextInt(4)) * paso;   // con [0.05..0.20]: 0.07..0.10
+            double vCompra = pMax - (5 - rng.nextInt(4)) * paso;  // con [0.05..0.20]: 0.15..0.18
             vVenta = ConfigSimulacion.redondearEur(Math.max(pMin, Math.min(pMax, vVenta)));
             vCompra = ConfigSimulacion.redondearEur(Math.max(pMin, Math.min(pMax, vCompra)));
 
             // Ambicion (0..100 %): A tira a su favor, B cede a favor del otro, C y D sinceros
+            // (se sortea siempre un valor por vivienda para que tampoco se desplacen entre si)
+            double sorteoAmbicion = rngAmbicion.nextDouble();
             int ambicion;
             if ("A".equals(letra)) {
-                ambicion = 60 + rng.nextInt(26); // 60..85 %
+                ambicion = 60 + (int) (sorteoAmbicion * 26); // 60..85 %
             } else if ("B".equals(letra)) {
-                ambicion = 60 + rng.nextInt(21); // 60..80 %
+                ambicion = 60 + (int) (sorteoAmbicion * 21); // 60..80 %
             } else {
                 ambicion = 0;
             }
@@ -150,6 +157,9 @@ public class GeneradorEscenario {
         out.println("}");
 
         out.close();
+        if (out.checkError()) {
+            throw new java.io.IOException("No se pudo completar comunidad_energetica.jcm");
+        }
 
         System.out.println("[GENERADOR] comunidad_energetica.jcm creado: N=" + n
                 + ", viv/planta=" + ConfigSimulacion.VIVIENDAS_POR_PLANTA
@@ -159,24 +169,34 @@ public class GeneradorEscenario {
     }
 
     private static String[] asignarPerfiles(int n, Random rng) {
-        int suma = ConfigSimulacion.PCT_PERFIL_A
-                + ConfigSimulacion.PCT_PERFIL_B
-                + ConfigSimulacion.PCT_PERFIL_C
-                + ConfigSimulacion.PCT_PERFIL_D;
-        if (suma <= 0) {
-            suma = 100;
+        // Mayores restos (Hamilton). En empate se respeta el orden A, B, C, D.
+        int[] pesos = { ConfigSimulacion.PCT_PERFIL_A, ConfigSimulacion.PCT_PERFIL_B,
+                ConfigSimulacion.PCT_PERFIL_C, ConfigSimulacion.PCT_PERFIL_D };
+        int[] cupos = new int[4];
+        int[] restos = new int[4];
+        int faltan = n;
+        for (int i = 0; i < pesos.length; i++) {
+            long puntos = (long) n * pesos[i];
+            cupos[i] = (int) (puntos / 100);
+            restos[i] = (int) (puntos % 100);
+            faltan -= cupos[i];
         }
-
-        int nA = (n * ConfigSimulacion.PCT_PERFIL_A) / suma;
-        int nB = (n * ConfigSimulacion.PCT_PERFIL_B) / suma;
-        int nC = (n * ConfigSimulacion.PCT_PERFIL_C) / suma;
-
+        while (faltan-- > 0) {
+            int mayor = 0;
+            for (int i = 1; i < restos.length; i++) {
+                if (restos[i] > restos[mayor]) mayor = i;
+            }
+            cupos[mayor]++;
+            restos[mayor] = -1;
+        }
+        System.out.println("[GENERADOR] Perfiles A/B/C/D " + Arrays.toString(cupos)
+                + ", reserva " + ConfigSimulacion.POLITICA_RESERVA + " de base " + ConfigSimulacion.RESERVA_BATERIA_PCT + "%");
         String[] bolsa = new String[n];
         int idx = 0;
-        for (int i = 0; i < nA && idx < n; i++) { bolsa[idx++] = "A"; }
-        for (int i = 0; i < nB && idx < n; i++) { bolsa[idx++] = "B"; }
-        for (int i = 0; i < nC && idx < n; i++) { bolsa[idx++] = "C"; }
-        while (idx < n) { bolsa[idx++] = "D"; }
+        for (int i = 0; i < cupos.length; i++) {
+            Arrays.fill(bolsa, idx, idx + cupos[i], String.valueOf("ABCD".charAt(i)));
+            idx += cupos[i];
+        }
 
         for (int i = n - 1; i > 0; i--) {
             int j = rng.nextInt(i + 1);

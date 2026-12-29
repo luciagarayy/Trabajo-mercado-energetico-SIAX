@@ -4,20 +4,26 @@ import cartago.Artifact;
 import cartago.OPERATION;
 import cartago.OpFeedbackParam;
 
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
 
-/**
- * Artefacto Reloj: sincroniza el periodo actual, las fases (G1-G4),
- * las barreras de arranque/fase y entrega la configuracion a los agentes.
- */
+/** Admite individualmente, permite negociar con el catalogo parcial y delimita
+ * el cierre. Los conjuntos solo se modifican desde operaciones de este artefacto. */
 public class Reloj extends Artifact {
-
     private int intervaloActual = -1;
-    private String faseActual = "ESPERA";
-    private final Set<Integer> agentesListos = new HashSet<Integer>();
-    private final Set<Integer> confirmacionesFase = new HashSet<Integer>();
-    private long inicioIntervaloNanos = 0L;
+    private long inicioIntervaloNanos;
+    private boolean admision, activo, subastadorListo;
+    private final Set<Integer> altas = new TreeSet<>();
+    private final Set<Integer> admitidas = new TreeSet<>();
+    private final Set<Integer> publicadas = new TreeSet<>();
+    private final Set<Integer> compradoras = new TreeSet<>();
+    private final Set<Integer> ocupadas = new TreeSet<>();
+    private final Map<Integer, Integer> vendedoresVistos = new HashMap<>();
+    private int vendedores, rondas;
+    private boolean rondaEnCurso, novedades, catalogoCompleto;
 
     // Control de la prueba de averia de bateria antes de entrega (Seccion 4.5)
     private boolean averiaControlDisparada = false;
@@ -25,54 +31,181 @@ public class Reloj extends Artifact {
     private int viviendaAveriaControl = -1;
     private int intervaloReparacionControl = -1;
 
+    private boolean gestor() {
+        return "gestor_comunidad".equals(getOpUserName());
+    }
+
+    private boolean titular(int id) {
+        return id >= 1 && id <= ConfigSimulacion.NUM_VIVIENDAS && ("vivienda_" + id).equals(getOpUserName());
+    }
+
     void init() {
-        defineObsProperty("intervalo", intervaloActual);
-        defineObsProperty("fase", faseActual);
-        defineObsProperty("listos_count", 0);
-        defineObsProperty("confirmaciones_fase", 0);
+        defineObsProperty("intervalo", -1);
+        defineObsProperty("ofertas", -1, 0);
+        defineObsProperty("paso_gestor", -1, "ESPERA", 0);
+    }
+
+    private long tiempoMs() {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicioIntervaloNanos);
     }
 
     @OPERATION
-    public void confirmarListo(int idAgente) {
-        if (agentesListos.add(idAgente)) {
-            updateObsProperty("listos_count", agentesListos.size());
+    public void obtenerPlazos(OpFeedbackParam<Integer> entrada, OpFeedbackParam<Integer> trabajo,
+                              OpFeedbackParam<Integer> ventana) {
+        entrada.set(ConfigSimulacion.ADMISION_MS);
+        trabajo.set(ConfigSimulacion.TRABAJO_MS);
+        ventana.set(ConfigSimulacion.VENTANA_RONDA_MS);
+    }
+
+    // Si la apertura ya se publico durante el alta, la vivienda recupera el aviso.
+    @OPERATION
+    public void confirmarListo(int id, OpFeedbackParam<Integer> periodo) {
+        if (titular(id)) altas.add(id);
+        periodo.set(titular(id) && activo && admision ? intervaloActual : -1);
+    }
+
+    @OPERATION
+    public void confirmarSubastador() {
+        if ("subastador".equals(getOpUserName())) {
+            subastadorListo = true;
+            evaluar();
         }
     }
 
     @OPERATION
-    public void obtenerListos(OpFeedbackParam<Integer> totalOut) {
-        totalOut.set(agentesListos.size());
-    }
-
-    @OPERATION
-    public void iniciarIntervalo(int nuevoIntervalo) {
-        intervaloActual = nuevoIntervalo;
-        confirmacionesFase.clear();
+    public void abrirPeriodo(int t) {
+        if (!gestor() || activo || t != intervaloActual + 1 || t >= ConfigSimulacion.TOTAL_INTERVALOS) {
+            failed("apertura no autorizada o fuera de secuencia");
+            return;
+        }
+        intervaloActual = t;
+        admitidas.clear();
+        publicadas.clear();
+        compradoras.clear();
+        ocupadas.clear();
+        vendedoresVistos.clear();
+        vendedores = rondas = 0;
+        rondaEnCurso = novedades = catalogoCompleto = false;
         inicioIntervaloNanos = System.nanoTime();
-
-        updateObsProperty("intervalo", intervaloActual);
-        updateObsProperty("confirmaciones_fase", 0);
+        activo = admision = true;
+        updateObsProperty("intervalo", t);
     }
 
     @OPERATION
-    public void establecerFase(String nuevaFase) {
-        faseActual = nuevaFase;
-        confirmacionesFase.clear();
-
-        updateObsProperty("fase", faseActual);
-        updateObsProperty("confirmaciones_fase", 0);
+    public void intentarEntrada(int t, int id, OpFeedbackParam<Boolean> aceptada) {
+        aceptada.set(false);
+        if (!activo || !admision || t != intervaloActual || !titular(id) || !altas.contains(id)) return;
+        if (tiempoMs() >= ConfigSimulacion.ADMISION_MS) {
+            admision = false;
+            evaluar();
+            return;
+        }
+        aceptada.set(admitidas.add(id));
+        if (admitidas.size() == ConfigSimulacion.NUM_VIVIENDAS) admision = false;
     }
 
+    // Avisos unicos del gestor. Un aviso atrasado nunca cierra otro periodo.
     @OPERATION
-    public void confirmarFinFase(int idAgente) {
-        if (confirmacionesFase.add(idAgente)) {
-            updateObsProperty("confirmaciones_fase", confirmacionesFase.size());
+    public void vencerPlazo(int t, boolean trabajo) {
+        if (!gestor() || !activo || t != intervaloActual) return;
+        if (trabajo) finalizarPorPlazo();
+        else {
+            admision = false;
+            evaluar();
         }
     }
 
     @OPERATION
-    public void obtenerConfirmaciones(OpFeedbackParam<Integer> totalOut) {
-        totalOut.set(confirmacionesFase.size());
+    public void terminarPublicacion(int t, int id, boolean compra, boolean vende) {
+        if (!activo || t != intervaloActual || !titular(id) || !admitidas.contains(id)
+                || (compra && vende) || !publicadas.add(id)) return;
+        if (compra) compradoras.add(id);
+        if (vende) vendedores++;
+        if (compra || vende) novedades = true;
+        if (vende && vendedores == 1 && directa()) updateObsProperty("ofertas", t, 1);
+        evaluar();
+    }
+
+    private boolean directa() {
+        return "CNP".equals(ConfigSimulacion.MECANISMO_ACTIVO)
+                || "BILATERAL".equals(ConfigSimulacion.MECANISMO_ACTIVO);
+    }
+
+    // Primera consulta al aparecer una oferta. Otra al cerrar si hay vendedores nuevos.
+    @OPERATION
+    public void tomarNegociacion(int t, int id, OpFeedbackParam<Boolean> ejecutar) {
+        boolean procede = directa() && activo && t == intervaloActual && titular(id)
+                && compradoras.contains(id) && vendedores > vendedoresVistos.getOrDefault(id, 0)
+                && (catalogoCompleto || !vendedoresVistos.containsKey(id)) && ocupadas.add(id);
+        if (procede) vendedoresVistos.put(id, vendedores);
+        ejecutar.set(procede);
+    }
+
+    @OPERATION
+    public void finNegociacion(int t, int id, OpFeedbackParam<Boolean> revisar) {
+        revisar.set(false);
+        if (!activo || t != intervaloActual || !titular(id) || !ocupadas.remove(id)) return;
+        revisar.set(catalogoCompleto && vendedoresVistos.get(id) < vendedores);
+        evaluar();
+    }
+
+    @OPERATION
+    public void finRonda(int t, int ronda, boolean hayCola) {
+        if (!gestor() || !activo || t != intervaloActual || !rondaEnCurso || ronda != rondas) return;
+        rondaEnCurso = false;
+        novedades |= hayCola;
+        evaluar();
+    }
+
+    private void evaluar() {
+        if (!activo) return;
+        if (tiempoMs() >= ConfigSimulacion.TRABAJO_MS) {
+            finalizarPorPlazo();
+            return;
+        }
+        if (!admision && admitidas.isEmpty()) {
+            terminar("VACIO");
+            return;
+        }
+        if (!admision && !catalogoCompleto && publicadas.size() == admitidas.size()) {
+            catalogoCompleto = true;
+            if (directa() && vendedores > 0) updateObsProperty("ofertas", intervaloActual, 2);
+        }
+        if (ConfigSimulacion.esModoSubasta()) {
+            if (rondaEnCurso || !subastadorListo) return;
+            int max = ConfigSimulacion.SUBASTA_MAX_RONDAS;
+            // Reservar el ultimo corte para las ordenes que entren mientras se casa.
+            if (novedades && vendedores > 0 && !compradoras.isEmpty() && rondas < max) {
+                if (rondas + 1 == max && !catalogoCompleto) return;
+                novedades = false;
+                rondaEnCurso = true;
+                updateObsProperty("paso_gestor", intervaloActual, "RONDA", ++rondas);
+                return;
+            }
+        }
+        if (!catalogoCompleto || !ocupadas.isEmpty()) return;
+        if (directa() && vendedores > 0) {
+            for (int id : compradoras) {
+                if (vendedoresVistos.getOrDefault(id, 0) < vendedores) return;
+            }
+        }
+        terminar("LIQUIDAR");
+    }
+
+    private void finalizarPorPlazo() {
+        String razon = rondaEnCurso ? "CASACION_SIN_CONFIRMAR"
+                : ocupadas.isEmpty() ? "TRABAJO_AGOTADO" : "NEGOCIACION_PENDIENTE";
+        terminar(razon);
+    }
+
+    private void terminar(String estado) {
+        activo = admision = false;
+        updateObsProperty("paso_gestor", intervaloActual, estado, rondas);
+    }
+
+    @OPERATION
+    public void obtenerAdmitidas(int t, OpFeedbackParam<Object[]> ids) {
+        ids.set(gestor() && t == intervaloActual ? admitidas.toArray() : new Object[0]);
     }
 
     @OPERATION
@@ -117,6 +250,13 @@ public class Reloj extends Artifact {
     }
 
     @OPERATION
+    public void obtenerConfigSubasta(OpFeedbackParam<Integer> maxRondasOut,
+                                     OpFeedbackParam<Integer> limiteParticipantesOut) {
+        maxRondasOut.set(ConfigSimulacion.SUBASTA_MAX_RONDAS);
+        limiteParticipantesOut.set(ConfigSimulacion.LIMITE_PARTICIPANTES_RONDA);
+    }
+
+    @OPERATION
     public void obtenerConfigAverias(
             OpFeedbackParam<Boolean> avSolOut,
             OpFeedbackParam<Integer> tIniSolOut,
@@ -149,7 +289,8 @@ public class Reloj extends Artifact {
     @OPERATION
     public void comprobarAveriaControl(int intervalo, int idVendedor, double deBateriaKwh,
                                        OpFeedbackParam<Boolean> dispararOut) {
-        if (ConfigSimulacion.ACTIVAR_AVERIA_BATERIA_ENTREGA
+        if (intervalo == intervaloActual && idVendedor >= 1 && idVendedor <= ConfigSimulacion.NUM_VIVIENDAS
+                && Double.isFinite(deBateriaKwh) && ConfigSimulacion.ACTIVAR_AVERIA_BATERIA_ENTREGA
                 && !averiaControlDisparada
                 && intervalo >= ConfigSimulacion.INTERVALO_MIN_AVERIA_BATERIA
                 && deBateriaKwh > ConfigSimulacion.EPS_KWH) {
@@ -164,7 +305,7 @@ public class Reloj extends Artifact {
 
     @OPERATION
     public void consultarReparacionControl(int intervalo, OpFeedbackParam<Integer> idVivOut) {
-        if (averiaControlDisparada && !reparacionControlHecha && intervalo >= intervaloReparacionControl) {
+        if (gestor() && averiaControlDisparada && !reparacionControlHecha && intervalo >= intervaloReparacionControl) {
             reparacionControlHecha = true;
             idVivOut.set(viviendaAveriaControl);
         } else {

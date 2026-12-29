@@ -51,9 +51,18 @@ public class InstalacionSolar extends Artifact {
         updateObsProperty("produccion_total_kwh", produccionTotalKwh);
     }
 
+    /**
+     * Consulta privada de produccion: solo el titular vivienda_i puede leer la suya.
+     */
     @OPERATION
     public void generacionAsignada(int idVivienda, String clima, int factorSolarPct,
                                    OpFeedbackParam<Double> genKwhOut) {
+        String llamante = getOpUserName();
+        if (!("vivienda_" + idVivienda).equals(llamante)) {
+            log("[PRIVACIDAD] Acceso denegado a produccion de vivienda_" + idVivienda + " por " + llamante);
+            genKwhOut.set(-1.0);
+            return;
+        }
         if (averiada) {
             genKwhOut.set(0.0);
             return;
@@ -90,6 +99,10 @@ public class InstalacionSolar extends Artifact {
         if ("NOCHE".equalsIgnoreCase(clima)) {
             return 0.0;
         }
-        return ConfigSimulacion.GEN_PANEL_NORMAL_KWH;
+        if ("NORMAL".equalsIgnoreCase(clima)) {
+            return ConfigSimulacion.GEN_PANEL_NORMAL_KWH;
+        }
+        failed("Clima desconocido en la instalacion solar: '" + clima + "'");
+        return 0.0;
     }
 }
