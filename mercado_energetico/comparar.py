@@ -15,7 +15,7 @@ RAIZ = Path(__file__).resolve().parent
 SALIDA = RAIZ / "resultados"
 MECANISMOS = ("SIN_MERCADO", "SUBASTA_UNIFORME", "SUBASTA_DISCRIMINATORIA", "CNP", "BILATERAL")
 # El control se vuelve a ejecutar para cada combinación de parámetros y semilla.
-CASOS = {"base": (4, "1.0"), "solar": (5, "1.0"), "moderado": (4, "0.56")}
+CASOS = {"base": (4, "0.61"), "solar": (5, "1.0"), "moderado": (4, "0.56")}
 CONTROLES = {
     "coste_referencia_eur": "coste_neto_eur", "compra_referencia_kwh": "compra_red_kwh",
     "vertido_referencia_kwh": "vertido_red_kwh", "carga_referencia_kwh": "carga_final_baterias_kwh",
