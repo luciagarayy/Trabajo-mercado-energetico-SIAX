@@ -127,7 +127,9 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
                    panelesBasePorVivienda=paneles, factorDemanda=factor, pausaMs=0,
                    mostrarWeb="false", salirAlFinalizar="true", averiaBateria="false",
                    averiaSolar="false", averiaPermutador="false", pruebaTimeout="false",
-                   logDetallado="true", bilateralTimeoutMs=op.bilateral_ms)
+                   logDetallado="true")
+    if op.bilateral_ms is not None:
+        ajustes["bilateralTimeoutMs"] = op.bilateral_ms
     if op.politica_reserva:
         ajustes["politicaReserva"] = op.politica_reserva
     if op.reserva is not None:
@@ -243,11 +245,11 @@ def main():
     p.add_argument("--prueba", action="store_true", help="Solo 3 periodos con carga inicial del 90 por ciento")
     p.add_argument("--timeout", type=int, default=1800, help="Segundos máximos por proceso Java")
     p.add_argument("--reintentos", type=int, default=0)
-    p.add_argument("--bilateral-ms", type=int, default=100)
+    p.add_argument("--bilateral-ms", type=int, help="Sin indicarlo, el de escenario.properties")
     p.add_argument("--admision-ms", type=int, help="Plazo de entrada contado desde la apertura")
     p.add_argument("--trabajo-ms", type=int, help="Plazo total del periodo desde la misma apertura")
     op = p.parse_args()
-    if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms)):
+    if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms, op.bilateral_ms)):
         p.error("Los plazos deben ser positivos")
     if op.admision_ms and op.trabajo_ms and op.admision_ms >= op.trabajo_ms:
         p.error("El plazo total debe ser mayor que el de admisión")
@@ -255,7 +257,7 @@ def main():
         p.error("Reserva fuera de 0..100")
     op.periodos = 3 if op.prueba else 96
     op.casos = list(dict.fromkeys(op.casos.split(",")))
-    if not set(op.casos) <= set(CASOS) or min(op.n-1, op.planta, op.timeout, op.bilateral_ms) < 1 or op.reintentos < 0:
+    if not set(op.casos) <= set(CASOS) or min(op.n-1, op.planta, op.timeout) < 1 or op.reintentos < 0:
         p.error("Comprueba los casos, viviendas, plazos y reintentos")
     try:
         if "-" in op.semillas:

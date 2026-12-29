@@ -32,7 +32,7 @@ En Moise el plan paralelo de G1, G2 y G3 permite solapamiento entre viviendas. E
 
 Las ejecuciones individuales escriben `log/simulacion_*.log` y `resultados/metricas_*.csv` con identificador, mecanismo, N y semilla. El resumen compatible se amplía. Un cambio de cabecera conserva la tabla anterior en otro archivo. Las averías forzadas, coberturas parciales o cierres inválidos se separan en `resumen_excluidas.csv` cuando es posible exportar.
 
-`python3 comparar.py 12 5 --casos base,solar --semillas 42` compila una vez mediante Gradle y arranca una JVM independiente por caso e intento. Usa Python 3.9+ sin paquetes adicionales. Cada lote lleva copia de la configuración y las fuentes de agentes en `resultados/lotes/<id>/`. Las opciones del lote fijan semilla, mecanismo, tamaño, planta, paneles, factor de demanda, duración y plazo bilateral. Se desactivan averías y visor. Los demás valores proceden del fichero copiado. No edites el código durante una tanda.
+`python3 comparar.py 12 5 --casos base,solar --semillas 42` compila una vez mediante Gradle y arranca una JVM independiente por caso e intento. Usa Python 3.9+ sin paquetes adicionales. Cada lote lleva copia de la configuración y las fuentes de agentes en `resultados/lotes/<id>/`. Las opciones del lote fijan semilla, mecanismo, tamaño, planta, paneles, factor de demanda y duración. El plazo bilateral solo se fija con `--bilateral-ms`. Se desactivan averías y visor. Los demás valores proceden del fichero copiado. No edites el código durante una tanda.
 
 | Fichero del lote | Cómo se usa |
 |---|---|
