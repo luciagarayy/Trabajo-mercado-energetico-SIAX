@@ -88,7 +88,7 @@ public class PerfilesEnergeticos extends Artifact {
     }
 
     private static int demandaBaseWh(int arquetipo, int tMod) {
-        int baseWh = 70; // consumo base standby (~0.28 kW)
+        int baseWh = 12; // consumo de fondo: nevera y aparatos en espera (~0.05 kW, antes del minimo de 0.03 kWh)
 
         if (arquetipo == 0) {
             // Familia estandar: picos manana, mediodia y noche

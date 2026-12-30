@@ -249,6 +249,12 @@ public class Reloj extends Artifact {
         bilTimeoutOut.set(ConfigSimulacion.BILATERAL_TIMEOUT_MS);
     }
 
+    /** Plan B del comprador en CNP y BILATERAL (ver plan_b_comprador en escenario.properties). */
+    @OPERATION
+    public void obtenerConfigPlanB(OpFeedbackParam<Boolean> activoOut) {
+        activoOut.set(ConfigSimulacion.PLAN_B_COMPRADOR);
+    }
+
     @OPERATION
     public void obtenerConfigSubasta(OpFeedbackParam<Integer> maxRondasOut,
                                      OpFeedbackParam<Integer> limiteParticipantesOut) {

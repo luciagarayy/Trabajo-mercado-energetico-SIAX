@@ -15,7 +15,7 @@ RAIZ = Path(__file__).resolve().parent
 SALIDA = RAIZ / "resultados"
 MECANISMOS = ("SIN_MERCADO", "SUBASTA_UNIFORME", "SUBASTA_DISCRIMINATORIA", "CNP", "BILATERAL")
 # El control se vuelve a ejecutar para cada combinación de parámetros y semilla.
-CASOS = {"base": (4, "1.0"), "solar": (5, "1.0"), "moderado": (4, "0.56")}
+CASOS = {"base": (4, "0.61"), "solar": (5, "1.0"), "moderado": (4, "0.56")}
 CONTROLES = {
     "coste_referencia_eur": "coste_neto_eur", "compra_referencia_kwh": "compra_red_kwh",
     "vertido_referencia_kwh": "vertido_red_kwh", "carga_referencia_kwh": "carga_final_baterias_kwh",
@@ -98,7 +98,7 @@ def validar(salida, ident, mecanismo, n, semilla, periodos, caso, planta, contro
         control = fila
     exigir(control is not None, "Sin control válido para comparar")
     for k in ("semilla", "n_viviendas", "viviendas_por_planta", "paneles_base", "clima",
-              "porcentaje_baterias", "politica_reserva", "reserva_base_pct", "tarifa_compra", "tarifa_venta", "factor_demanda",
+              "porcentaje_baterias", "politica_reserva", "plan_b_comprador", "reserva_base_pct", "tarifa_compra", "tarifa_venta", "factor_demanda",
               "desfase_max_intervalos", "solar_kwh", "consumo_kwh", "carga_inicial_baterias_kwh"):
         exigir(fila[k] == control[k], f"Escenario distinto del control en {k}")
     for k, real in CONTROLES.items():
@@ -127,11 +127,15 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
                    panelesBasePorVivienda=paneles, factorDemanda=factor, pausaMs=0,
                    mostrarWeb="false", salirAlFinalizar="true", averiaBateria="false",
                    averiaSolar="false", averiaPermutador="false", pruebaTimeout="false",
-                   logDetallado="true", bilateralTimeoutMs=op.bilateral_ms)
+                   logDetallado="true")
+    if op.bilateral_ms is not None:
+        ajustes["bilateralTimeoutMs"] = op.bilateral_ms
     if op.politica_reserva:
         ajustes["politicaReserva"] = op.politica_reserva
     if op.reserva is not None:
         ajustes["reservaBatPct"] = op.reserva
+    if op.plan_b:
+        ajustes["planBComprador"] = op.plan_b
     if op.admision_ms is not None:
         ajustes["admisionMs"] = op.admision_ms
     if op.trabajo_ms is not None:
@@ -190,6 +194,8 @@ def lote(op):
                 r = validar(datos, ident, m, op.n, semilla, op.periodos, caso, op.planta, control)
                 if op.politica_reserva:
                     exigir(r["politica_reserva"] == op.politica_reserva, "Política inesperada")
+                if op.plan_b:
+                    exigir(r["plan_b_comprador"] == op.plan_b, "Plan B inesperado")
                 if op.reserva is not None:
                     exigir(int(r["reserva_base_pct"]) == max(20, op.reserva), "Reserva inesperada")
             except (sp.SubprocessError, OSError, ValueError, KeyError, TypeError, InvalidOperation, csv.Error) as e:
@@ -232,16 +238,18 @@ def main():
     p.add_argument("planta", type=int, nargs="?", default=5)
     p.add_argument("--politica-reserva", choices=("FIJA", "HORARIA", "PREVISION"))
     p.add_argument("--reserva", type=int, help="Porcentaje base para ventas, de 0 a 100")
+    p.add_argument("--plan-b", choices=("true", "false"),
+                   help="Plan B del comprador en CNP y BILATERAL. Sin indicarlo, el de escenario.properties")
     p.add_argument("--semillas", default="42", help="Una semilla, lista 1,4,42 o rango inclusivo 1-20")
     p.add_argument("--casos", default="base", help="Lista de base,solar,moderado")
     p.add_argument("--prueba", action="store_true", help="Solo 3 periodos con carga inicial del 90 por ciento")
     p.add_argument("--timeout", type=int, default=1800, help="Segundos máximos por proceso Java")
     p.add_argument("--reintentos", type=int, default=0)
-    p.add_argument("--bilateral-ms", type=int, default=100)
+    p.add_argument("--bilateral-ms", type=int, help="Sin indicarlo, el de escenario.properties")
     p.add_argument("--admision-ms", type=int, help="Plazo de entrada contado desde la apertura")
     p.add_argument("--trabajo-ms", type=int, help="Plazo total del periodo desde la misma apertura")
     op = p.parse_args()
-    if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms)):
+    if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms, op.bilateral_ms)):
         p.error("Los plazos deben ser positivos")
     if op.admision_ms and op.trabajo_ms and op.admision_ms >= op.trabajo_ms:
         p.error("El plazo total debe ser mayor que el de admisión")
@@ -249,7 +257,7 @@ def main():
         p.error("Reserva fuera de 0..100")
     op.periodos = 3 if op.prueba else 96
     op.casos = list(dict.fromkeys(op.casos.split(",")))
-    if not set(op.casos) <= set(CASOS) or min(op.n-1, op.planta, op.timeout, op.bilateral_ms) < 1 or op.reintentos < 0:
+    if not set(op.casos) <= set(CASOS) or min(op.n-1, op.planta, op.timeout) < 1 or op.reintentos < 0:
         p.error("Comprueba los casos, viviendas, plazos y reintentos")
     try:
         if "-" in op.semillas:
