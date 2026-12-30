@@ -91,9 +91,10 @@ mercado_energetico/
 
 ## Reserva y comparación de facturas
 
-La política predeterminada es `FIJA`. Para comparar `HORARIA` y `PREVISION` utiliza la misma semilla,
+La política predeterminada es `ESTIMADA`: cada hogar vende solo lo que no va a necesitar hasta volver a cargar.
+Para compararla con `FIJA`, `HORARIA` y `PREVISION` utiliza la misma semilla,
 el mismo tamaño y el mismo factor de demanda. Consulta las franjas en `hiperparametros.txt`.
-Los tres modos limitan la venta desde batería y permiten el autoconsumo por debajo del umbral.
+Los cuatro modos limitan la venta desde batería y permiten el autoconsumo por debajo del umbral.
 
 ```bash
 ./gradlew run -DidExperimento=hogar_p -DfactorDemanda=0.56 -DpoliticaReserva=PREVISION -DaveriaBateria=false
@@ -104,6 +105,19 @@ El resumen conserva la factura y registra `politica_reserva` y `reserva_base_pct
 la cabecera se guarda la tabla anterior en otro CSV. En una ejecución completa,
 `ahorro_con_carga_a_tarifa_eur` suma al ahorro en factura el cambio de carga final respecto
 al control multiplicado por la tarifa de compra. Es una sensibilidad al valor de la energía
-al cierre. Para medir recompras hay que comparar también las compras de cada vendedor con su control.
+al cierre.
+
+Para ver quién gana y quién pierde, cada ejecución escribe `resultados/viviendas_*.csv` con el coste de cada
+hogar, su coste sin mercado y su ahorro real. Ahí la carga final se valora a lo que daría verterla. El resumen
+añade `precio_medio_eur`, `gini_ahorro_real` y `viviendas_que_pierden`.
+
+`comparar.py` simula dos días por defecto. Opciones para los experimentos: `--dias`, `--clima`, `--limite`
+(viviendas por ronda) y `--pct-a` (porcentaje de estratégicos, el resto sinceros):
+
+```bash
+python3 comparar.py 12 5 --semillas 1-20 --reintentos 1
+python3 comparar.py 12 5 --semillas 1-20 --pct-a 25 --reintentos 1
+python3 comparar.py 50 5 --semillas 1-5 --limite 50 --reintentos 1
+```
 
 Al finalizar, el visor conserva el último estado recibido. Recarga la página para ver otra ejecución.

@@ -91,6 +91,9 @@ public final class ConfigSimulacion {
     public static final double BILATERAL_PASO_EUR;
     public static final int BILATERAL_TIMEOUT_MS;
     public static final boolean PLAN_B_COMPRADOR;
+    public static final int RESERVA_MARGEN_PCT;
+    public static final int AMBICION_A_MIN, AMBICION_A_MAX;
+    public static final int NUBES_DESPLAZAMIENTO_MAX;
 
     // 8. Visor web opcional, velocidad y log
     public static final boolean MOSTRAR_WEB;
@@ -160,7 +163,7 @@ public final class ConfigSimulacion {
 
         PORCENTAJE_BATERIAS = leerIntEnRango(p, "porcentajeBaterias", "porcentaje_baterias", 65, 0, 100);
         POLITICA_RESERVA = leerOpcion(p, "politicaReserva", "politica_reserva", "FIJA",
-                Arrays.asList("FIJA", "HORARIA", "PREVISION"));
+                Arrays.asList("FIJA", "HORARIA", "PREVISION", "ESTIMADA"));
         int reserva = leerIntEnRango(p, "reservaBatPct", "reserva_bateria_pct", 50, 0, 100);
         RESERVA_BATERIA_PCT = Math.max(RESERVA_MINIMA_PCT, reserva);
         if (reserva < RESERVA_MINIMA_PCT) {
@@ -204,6 +207,10 @@ public final class ConfigSimulacion {
         BILATERAL_MAX_PAREJAS = leerIntEnRango(p, "bilateralMaxParejas", "bilateral_max_parejas", 3, 1, Integer.MAX_VALUE);
         BILATERAL_PASO_EUR = redondearEur(leerDouble(p, "bilateralPasoEur", "bilateral_paso_eur", 0.01));
         BILATERAL_TIMEOUT_MS = leerIntEnRango(p, "bilateralTimeoutMs", "bilateral_timeout_ms", 100, 1, Integer.MAX_VALUE);
+        AMBICION_A_MIN = leerIntEnRango(p, "ambicionAMin", "ambicion_a_min", 60, 0, 100);
+        AMBICION_A_MAX = leerIntEnRango(p, "ambicionAMax", "ambicion_a_max", 85, AMBICION_A_MIN, 100);
+        RESERVA_MARGEN_PCT = leerIntEnRango(p, "reservaMargenPct", "reserva_margen_pct", 10, 0, 100);
+        NUBES_DESPLAZAMIENTO_MAX = leerIntEnRango(p, "nubesDesplazamientoMax", "nubes_desplazamiento_max", 8, 0, 16);
         PLAN_B_COMPRADOR = leerBool(p, "planBComprador", "plan_b_comprador", true);
 
         MOSTRAR_WEB = leerBool(p, "mostrarWeb", "mostrar_web", true);
@@ -409,7 +416,7 @@ public final class ConfigSimulacion {
     /** Umbral de venta. El periodo 0 empieza a las 00:00 y cada dia tiene 96 cuartos. */
     public static int reservaVentaPct(int t) {
         int base = RESERVA_BATERIA_PCT;
-        if ("FIJA".equals(POLITICA_RESERVA) || base == 100) return base;
+        if ("FIJA".equals(POLITICA_RESERVA) || "ESTIMADA".equals(POLITICA_RESERVA) || base == 100) return base;
         if (t < 0) return 100;
         int hora = (t % 96) / 4;
         if (hora < 7 || hora >= 18) return 100;

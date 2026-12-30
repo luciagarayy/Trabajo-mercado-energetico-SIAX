@@ -41,7 +41,7 @@ Abre el [visor principal](http://127.0.0.1:8080/) o el [visor clásico](http://1
 
 ## Escenarios y configuración
 
-El [escenario predeterminado](mercado_energetico/escenario.properties) utiliza una subasta uniforme con 12 viviendas, semilla 42 y 96 periodos de 15 minutos. Las averías están desactivadas. Cada hogar puede publicar su posición al completar sus comprobaciones. Solo se vende desde batería por encima de la reserva. Las viviendas sin batería pueden comprar para cubrir déficit y vierten su excedente a la red.
+El [escenario predeterminado](mercado_energetico/escenario.properties) utiliza una subasta uniforme con 12 viviendas, semilla 42 y 192 periodos de 15 minutos (dos días). Las averías están desactivadas. Cada hogar puede publicar su posición al completar sus comprobaciones. Solo se vende desde batería por encima de la reserva. Las viviendas sin batería pueden comprar para cubrir déficit y vierten su excedente a la red.
 
 | Escenario | Cómo se realiza el intercambio |
 |---|---|

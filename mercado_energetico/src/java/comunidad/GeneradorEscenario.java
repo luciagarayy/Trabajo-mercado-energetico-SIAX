@@ -93,7 +93,8 @@ public class GeneradorEscenario {
             double sorteoAmbicion = rngAmbicion.nextDouble();
             int ambicion;
             if ("A".equals(letra)) {
-                ambicion = 60 + (int) (sorteoAmbicion * 26); // 60..85 %
+                ambicion = ConfigSimulacion.AMBICION_A_MIN + (int) (sorteoAmbicion
+                        * (ConfigSimulacion.AMBICION_A_MAX - ConfigSimulacion.AMBICION_A_MIN + 1)); // 60..85 % por defecto
             } else if ("B".equals(letra)) {
                 ambicion = 60 + (int) (sorteoAmbicion * 21); // 60..80 %
             } else {

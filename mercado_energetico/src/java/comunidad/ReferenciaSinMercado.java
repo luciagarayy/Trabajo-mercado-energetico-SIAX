@@ -11,6 +11,7 @@ import java.util.Arrays;
  */
 final class ReferenciaSinMercado {
     private final BigDecimal[] capacidad, soc;
+    private final BigDecimal[] costeViv;
     private BigDecimal compras = BigDecimal.ZERO.setScale(4);
     private BigDecimal vertidos = BigDecimal.ZERO.setScale(4);
     private BigDecimal coste = BigDecimal.ZERO.setScale(5);
@@ -19,6 +20,8 @@ final class ReferenciaSinMercado {
         capacidad = new BigDecimal[n + 1];
         soc = new BigDecimal[n + 1];
         Arrays.fill(soc, BigDecimal.ZERO);
+        costeViv = new BigDecimal[n + 1];
+        Arrays.fill(costeViv, BigDecimal.ZERO);
     }
 
     void alta(int id, double cap, double inicial) {
@@ -26,7 +29,16 @@ final class ReferenciaSinMercado {
         soc[id] = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(inicial));
     }
 
+    BigDecimal coste(int id) { return costeViv[id]; }
+    BigDecimal carga(int id) { return soc[id]; }
+
     void paso(int id, BigDecimal saldo) {
+        BigDecimal antes = coste;
+        aplicar(id, saldo);
+        costeViv[id] = costeViv[id].add(coste.subtract(antes));
+    }
+
+    private void aplicar(int id, BigDecimal saldo) {
         if (saldo.signum() > 0) {
             var carga = Bateria.simularCarga(capacidad[id], soc[id], saldo);
             soc[id] = soc[id].add(carga.guardado());

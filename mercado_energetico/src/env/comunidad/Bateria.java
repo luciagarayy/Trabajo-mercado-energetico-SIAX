@@ -150,6 +150,20 @@ public class Bateria extends Artifact {
     }
 
     private int periodoReserva = -1;
+    private final Map<Integer, Double> reservaPropia = new HashMap<>();
+    private final Map<Integer, Integer> reservaPeriodo = new HashMap<>();
+
+    /** Politica ESTIMADA: una sola vez por periodo y solo el titular. */
+    @OPERATION
+    public void fijarReservaPropia(int id, int t, double kwh) {
+        if (!esTitular(id) || t != periodoReserva || !Double.isFinite(kwh) || kwh < 0
+                || reservaPeriodo.getOrDefault(id, -1) >= t) {
+            failed("reserva propia no valida");
+            return;
+        }
+        reservaPropia.put(id, kwh);
+        reservaPeriodo.put(id, t);
+    }
 
     /** Antes de la apertura. Nadie puede rebajar el umbral entre oferta y entrega. */
     @OPERATION
@@ -186,6 +200,12 @@ public class Bateria extends Artifact {
                 ConfigSimulacion.reservaPersonalPct(periodoReserva, nochePct.get(idVivienda));
         BigDecimal reservaBD = capBD.multiply(BigDecimal.valueOf(umbral))
                 .divide(BigDecimal.valueOf(100), ConfigSimulacion.ESCALA_KWH, RoundingMode.UP);
+        if ("ESTIMADA".equals(ConfigSimulacion.POLITICA_RESERVA)) {
+            BigDecimal suelo = capBD.multiply(BigDecimal.valueOf(ConfigSimulacion.RESERVA_MINIMA_PCT))
+                    .divide(BigDecimal.valueOf(100));
+            reservaBD = reservaPeriodo.getOrDefault(idVivienda, -1) == periodoReserva
+                    ? suelo.max(BigDecimal.valueOf(reservaPropia.get(idVivienda))) : capBD;
+        }
 
         BigDecimal ofertableBD = ConfigSimulacion.redondearKwhBD(socBD.subtract(reservaBD));
         if (ofertableBD.signum() < 0) {

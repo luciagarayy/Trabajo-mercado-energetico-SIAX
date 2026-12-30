@@ -9,6 +9,7 @@ comunidad_energetica.jcm
 # Salidas locales de RecolectorMetricas
 **/log/simulacion_*.log
 **/resultados/metricas_*.csv
+**/resultados/viviendas_*.csv
 **/resultados/resumen_comparativo.csv
 **/resultados/resumen_excluidas.csv
 **/resultados/resumen_comparativo_anterior_*.csv

@@ -140,6 +140,12 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
         ajustes["admisionMs"] = op.admision_ms
     if op.trabajo_ms is not None:
         ajustes["trabajoMs"] = op.trabajo_ms
+    if op.clima:
+        ajustes["clima"] = op.clima
+    if op.limite is not None:
+        ajustes["limiteParticipantesRonda"] = op.limite
+    if op.pct_a is not None:
+        ajustes.update(pctPerfilA=op.pct_a, pctPerfilB=0, pctPerfilC=100 - op.pct_a, pctPerfilD=0)
     if op.prueba:
         ajustes["socInicialPct"] = 90
     cmd = ["java", "@" + str(RAIZ / "build/siax.args"), "-Djava.awt.headless=true"]
@@ -236,7 +242,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("n", type=int, nargs="?", default=12)
     p.add_argument("planta", type=int, nargs="?", default=5)
-    p.add_argument("--politica-reserva", choices=("FIJA", "HORARIA", "PREVISION"))
+    p.add_argument("--politica-reserva", choices=("FIJA", "HORARIA", "PREVISION", "ESTIMADA"))
     p.add_argument("--reserva", type=int, help="Porcentaje base para ventas, de 0 a 100")
     p.add_argument("--plan-b", choices=("true", "false"),
                    help="Plan B del comprador en CNP y BILATERAL. Sin indicarlo, el de escenario.properties")
@@ -248,14 +254,20 @@ def main():
     p.add_argument("--bilateral-ms", type=int, help="Sin indicarlo, el de escenario.properties")
     p.add_argument("--admision-ms", type=int, help="Plazo de entrada contado desde la apertura")
     p.add_argument("--trabajo-ms", type=int, help="Plazo total del periodo desde la misma apertura")
+    p.add_argument("--dias", type=int, default=2, help="Dias simulados, de 96 periodos")
+    p.add_argument("--clima", choices=("VARIABLE", "SOL_FUERTE", "NORMAL", "NUBLADO"))
+    p.add_argument("--pct-a", type=int, help="Porcentaje de estrategicos; el resto son sinceros (C)")
+    p.add_argument("--limite", type=int, help="Viviendas por ronda de subasta")
     op = p.parse_args()
+    if op.dias < 1 or (op.limite is not None and op.limite < 2) or (op.pct_a is not None and not 0 <= op.pct_a <= 100):
+        p.error("Comprueba --dias, --limite y --pct-a")
     if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms, op.bilateral_ms)):
         p.error("Los plazos deben ser positivos")
     if op.admision_ms and op.trabajo_ms and op.admision_ms >= op.trabajo_ms:
         p.error("El plazo total debe ser mayor que el de admisión")
     if op.reserva is not None and not 0 <= op.reserva <= 100:
         p.error("Reserva fuera de 0..100")
-    op.periodos = 3 if op.prueba else 96
+    op.periodos = 3 if op.prueba else 96 * op.dias
     op.casos = list(dict.fromkeys(op.casos.split(",")))
     if not set(op.casos) <= set(CASOS) or min(op.n-1, op.planta, op.timeout) < 1 or op.reintentos < 0:
         p.error("Comprueba los casos, viviendas, plazos y reintentos")

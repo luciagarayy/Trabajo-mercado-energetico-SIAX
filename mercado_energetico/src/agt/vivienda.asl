@@ -137,6 +137,11 @@
         registrarEnergiaIntervalo(Id, Gi, Di, Bal)[artifact_id(ArtMetricas)];
         -+balance_actual(T, Bal);
         if (TieneBat & Bal >= 0) {
+            // Lo que necesita hasta volver a cargar. Solo se aplica con politica_reserva=ESTIMADA.
+            ?paneles(NPan); ?cap_bateria(CapB);
+            estimarReservaPeriodo(Id, T, CapB, NPan, ResKwh)[artifact_id(ArtPerfiles)];
+            fijarReservaPropia(Id, T, ResKwh)[artifact_id(ArtBat)];
+            registrarReservaPropia(Id, ResKwh)[artifact_id(ArtMetricas)];
             consultarExcedenteOfertable(Id, Of)[artifact_id(ArtBat)];
         } else { Of = 0.0; };
         !publicar(T, Id, Bal, Of).

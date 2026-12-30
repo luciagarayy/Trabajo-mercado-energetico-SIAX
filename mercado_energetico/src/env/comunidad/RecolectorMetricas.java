@@ -46,6 +46,7 @@ public class RecolectorMetricas extends Artifact {
     private BigDecimal gastoTotalEur = zeroEur();
     private BigDecimal ingresoTotalEur = zeroEur();
     private BigDecimal ahorroTotalEur = zeroEur();
+    private BigDecimal importeP2PEur = zeroEur();
     private BigDecimal ahorroVendEur = zeroEur();
     private BigDecimal ahorroCompEur = zeroEur();
 
@@ -78,6 +79,7 @@ public class RecolectorMetricas extends Artifact {
     private int[] panelesPorViv;
     private boolean[] tieneBatPorViv;
     private int[] nochePct;
+    private double[] reservaPropiaKwh; // politica ESTIMADA, solo para el visor
     private double[] capBatPorVivKwh;
     private double[] socPorVivKwh;
     private boolean[] batAveriadaPorViv;
@@ -146,6 +148,7 @@ public class RecolectorMetricas extends Artifact {
         panelesPorViv = new int[n + 1];
         tieneBatPorViv = new boolean[n + 1];
         nochePct = new int[n + 1];
+        reservaPropiaKwh = new double[n + 1];
         capBatPorVivKwh = new double[n + 1];
         socPorVivKwh = new double[n + 1];
         batAveriadaPorViv = new boolean[n + 1];
@@ -372,6 +375,7 @@ public class RecolectorMetricas extends Artifact {
         synchronized (lockWeb) {
             energiaP2PTotalKwh = energiaP2PTotalKwh.add(qBD);
             ahorroTotalEur = ahorroTotalEur.add(uTotal);
+            importeP2PEur = importeP2PEur.add(importeEur);
             ahorroVendEur = ahorroVendEur.add(uVend);
             ahorroCompEur = ahorroCompEur.add(uComp);
             gastoTotalEur = gastoTotalEur.add(importeEur);
@@ -769,6 +773,7 @@ public class RecolectorMetricas extends Artifact {
             log(aviso);
         }
 
+        exportarViviendas();
         exportarCsvIntervalos();
         escribirLog("[CIERRE] " + estadoEjecucion);
         exportarResumenComparativo(
@@ -895,7 +900,7 @@ public class RecolectorMetricas extends Artifact {
             + "factor_demanda,desfase_max_intervalos,viviendas_por_planta,intervalos_previstos,solar_kwh,consumo_kwh,"
             + "coste_neto_eur,compra_referencia_kwh,vertido_referencia_kwh,coste_referencia_eur,ahorro_vs_sin_mercado_eur,"
             + "carga_referencia_kwh,delta_carga_final_kwh,timeouts_bilaterales,timeout_bilateral_ms,cnp_deadline_ms,politica_reserva,ahorro_con_carga_a_tarifa_eur,"
-            + "plan_b_comprador,usos_plan_b";
+            + "plan_b_comprador,usos_plan_b,precio_medio_eur,gini_ahorro_real,viviendas_que_pierden";
 
     /**
      * Si el resumen existente es de una version con otras columnas, lo renombra (sin borrarlo)
@@ -1001,7 +1006,8 @@ public class RecolectorMetricas extends Artifact {
             if ("COMPLETA".equals(estadoEjecucion)) {
                 pw.print(ahorroConCarga(netoEur, cargaFinKwh).toPlainString());
             }
-            pw.println("," + ConfigSimulacion.PLAN_B_COMPRADOR + "," + usosPlanB);
+            pw.println("," + ConfigSimulacion.PLAN_B_COMPRADOR + "," + usosPlanB + "," + precioMedio()
+                    + "," + giniReal() + "," + pierden());
             if (pw.checkError()) throw new IOException("Escritura incompleta de " + comp);
             log("[METRICAS] Fila anadida a: " + comp.getPath());
         } catch (IOException e) {
@@ -1010,23 +1016,92 @@ public class RecolectorMetricas extends Artifact {
         }
     }
 
+    /** Una fila por vivienda, para ver quien gana y quien pierde respecto a no tener mercado. */
+    private void exportarViviendas() {
+        String nombre = "viviendas_" + ConfigSimulacion.ID_EXPERIMENTO + "_"
+                + ConfigSimulacion.MECANISMO_ACTIVO.toLowerCase(Locale.ROOT)
+                + "_n" + ConfigSimulacion.NUM_VIVIENDAS + "_s" + ConfigSimulacion.SEMILLA_ALEATORIA + ".csv";
+        try (PrintWriter pw = new PrintWriter(new File("resultados", nombre), "UTF-8")) {
+            pw.println("id,perfil,tiene_bateria,coste_referencia_eur,coste_eur,delta_carga_kwh,ahorro_real_eur,"
+                    + "vendido_p2p_kwh,comprado_p2p_kwh");
+            for (int i = 1; i <= ConfigSimulacion.NUM_VIVIENDAS; i++) {
+                pw.println(i + "," + perfilPorViv[i] + "," + tieneBatPorViv[i] + ","
+                        + referencia.coste(i).toPlainString() + ","
+                        + gastoPorVivEur[i].subtract(ingresoPorVivEur[i]).toPlainString() + ","
+                        + deltaCarga(i).toPlainString() + "," + ahorroReal(i).toPlainString() + ","
+                        + p2pSaleVivKwh[i].toPlainString() + "," + p2pEntraVivKwh[i].toPlainString());
+            }
+            if (pw.checkError()) throw new IOException("Escritura incompleta de " + nombre);
+        } catch (IOException e) {
+            log("[METRICAS] No se pudo escribir " + nombre + ": " + e.getMessage());
+        }
+    }
+
+    private BigDecimal deltaCarga(int i) {
+        return ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(socPorVivKwh[i]).subtract(referencia.carga(i)));
+    }
+
+    /** Ahorro real: lo que habria pagado sin mercado menos lo que ha pagado, con la carga final valorada. */
+    private BigDecimal ahorroReal(int i) {
+        BigDecimal coste = gastoPorVivEur[i].subtract(ingresoPorVivEur[i]);
+        BigDecimal carga = deltaCarga(i).multiply(BigDecimal.valueOf(
+                ConfigSimulacion.PRECIO_RED_VENTA_EUR / ConfigSimulacion.RENDIMIENTO_BATERIA_ETA));
+        return ConfigSimulacion.redondearEurBD(referencia.coste(i).subtract(coste).add(carga));
+    }
+
+    /** Umbral de venta que muestra el visor. Con ESTIMADA cambia por hogar y periodo. */
+    private int umbralVista(int i, int t) {
+        if (!"ESTIMADA".equals(ConfigSimulacion.POLITICA_RESERVA)) return ConfigSimulacion.reservaPersonalPct(t, nochePct[i]);
+        if (capBatPorVivKwh[i] <= 0) return ConfigSimulacion.RESERVA_MINIMA_PCT;
+        int pct = (int) Math.ceil(100 * reservaPropiaKwh[i] / capBatPorVivKwh[i] - 1e-9);
+        return Math.max(ConfigSimulacion.RESERVA_MINIMA_PCT, Math.min(100, pct));
+    }
+
+    @OPERATION
+    public void registrarReservaPropia(int id, double kwh) {
+        if (id < 1 || id >= reservaPropiaKwh.length || !("vivienda_" + id).equals(getOpUserName())) {
+            failed("solo el titular puede registrar su reserva");
+            return;
+        }
+        synchronized (lockWeb) {
+            reservaPropiaKwh[id] = kwh;
+        }
+    }
+
+    private String precioMedio() {
+        return energiaP2PTotalKwh.signum() == 0 ? ""
+                : importeP2PEur.divide(energiaP2PTotalKwh, 5, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private long pierden() {
+        return java.util.stream.IntStream.rangeClosed(1, ConfigSimulacion.NUM_VIVIENDAS)
+                .filter(i -> ahorroReal(i).doubleValue() < -0.001).count();
+    }
+
+    private String giniReal() {
+        double[] v = new double[ConfigSimulacion.NUM_VIVIENDAS];
+        for (int i = 0; i < v.length; i++) v[i] = ahorroReal(i + 1).doubleValue();
+        return String.format(Locale.US, "%.4f", gini(v));
+    }
+
     private double calcularGiniSinLock() {
         int n = ConfigSimulacion.NUM_VIVIENDAS;
         double[] valores = new double[n];
+        for (int i = 0; i < n; i++) valores[i] = ahorroPorVivEur[i + 1].doubleValue();
+        return gini(valores);
+    }
+
+    private static double gini(double[] valores) {
+        int n = valores.length;
         double suma = 0.0;
         for (int i = 0; i < n; i++) {
-            double v = Math.max(0.0, ahorroPorVivEur[i + 1].doubleValue());
-            valores[i] = v;
-            suma += v;
+            valores[i] = Math.max(0.0, valores[i]);
+            suma += valores[i];
         }
-        if (suma <= 1e-12) {
-            return 0.0;
-        }
+        if (suma <= 1e-12) return 0.0;
         Arrays.sort(valores);
         double num = 0.0;
-        for (int i = 0; i < n; i++) {
-            num += (2.0 * (i + 1) - n - 1.0) * valores[i];
-        }
+        for (int i = 0; i < n; i++) num += (2.0 * (i + 1) - n - 1.0) * valores[i];
         return num / (n * suma);
     }
 
@@ -1225,7 +1300,7 @@ public class RecolectorMetricas extends Artifact {
                 sb.append("\"planta\":").append(plantaPorViv[i]).append(",");
                 sb.append("\"paneles\":").append(panelesPorViv[i]).append(",");
                 sb.append("\"tieneBat\":").append(tieneBatPorViv[i]).append(",");
-                sb.append("\"umbralVentaPct\":").append(ConfigSimulacion.reservaPersonalPct(intervaloVista, nochePct[i])).append(",");
+                sb.append("\"umbralVentaPct\":").append(umbralVista(i, intervaloVista)).append(",");
                 sb.append("\"capBatKwh\":").append(ConfigSimulacion.formatearKwh(capBatPorVivKwh[i])).append(",");
                 sb.append("\"socKwh\":").append(ConfigSimulacion.formatearKwh(socPorVivKwh[i])).append(",");
                 sb.append("\"batAveriada\":").append(batAveriadaPorViv[i]).append(",");
