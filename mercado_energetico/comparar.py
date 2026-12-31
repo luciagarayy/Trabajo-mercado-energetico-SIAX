@@ -30,13 +30,24 @@ INDICADORES = ("energia_p2p_kwh", "compra_red_kwh", "vertido_red_kwh", "margen_p
                "timeouts_bilaterales", "ahorro_con_carga_a_tarifa_eur")
 
 
-def guardar(ruta, filas, campos=None):
+def escribir_csv(ruta, filas, campos=None):
     tmp = ruta.with_suffix(".tmp")
     with tmp.open("w", newline="", encoding="utf-8") as f:
         out = csv.DictWriter(f, fieldnames=campos or list(filas[0]))
         out.writeheader()
         out.writerows(filas)
     tmp.replace(ruta)
+
+
+def guardar(ruta, filas):
+    """En Windows un CSV abierto en Excel no se puede sustituir. Eso no debe tirar el lote."""
+    try:
+        escribir_csv(ruta, filas)
+        return True
+    except PermissionError:
+        print(f"Aviso: {ruta.name} está abierto en otro programa. Ciérralo; se reintenta en el siguiente paso.",
+              flush=True)
+        return False
 
 
 def leer(ruta):
@@ -271,7 +282,15 @@ def lote(op):
         marca = op.nombre + "_" + marca
     if op.prueba:
         marca = "prueba_" + marca
+    clave = marca[-6:]
     carpeta = SALIDA / "lotes" / marca
+    # Windows no admite rutas de 260 caracteres o mas. Se comprueba antes de empezar, no a mitad.
+    larga = carpeta / "detalle" / "tmp" / "100_9" / "resultados" / (
+        f"viviendas_{clave}_100_9_subasta_discriminatoria_n{op.n}_s{max(op.semillas)}.csv")
+    if os.name == "nt" and len(str(larga)) > 255:
+        print(f"La carpeta del proyecto está en una ruta demasiado larga para Windows ({len(str(larga))} caracteres "
+              f"y el máximo es 255). Mueve el proyecto a una carpeta más corta, por ejemplo C:\\SIAX. Ahora está en {RAIZ}")
+        return 1
     # Arriba, solo resultados. Lo necesario para revisar una ejecución va en detalle/.
     detalle = carpeta / "detalle"
     datos = detalle / "resultados"
@@ -299,13 +318,13 @@ def lote(op):
         for vuelta in range(op.reintentos+1):
             if procesos.parar.is_set():
                 return
-            ident = f"{marca}_{caso}_{i+1}_{vuelta+1}"
+            ident = f"{clave}_{i+1}_{vuelta+1}"
             with cerrojo:
                 fila.update(estado="EN_CURSO", id_experimento=ident, motivo="")
                 guardar(detalle / "estado.csv", plan)
             consola = detalle / "consola" / (ident + ".txt")
             # Carpeta de trabajo propia: dos simulaciones a la vez no comparten JCM ni resumen.
-            taller = detalle / "en_curso" / f"{i+1}_{vuelta+1}"
+            taller = detalle / "tmp" / f"{i+1}_{vuelta+1}"
             r, motivo = None, ""
             try:
                 for d in ("log", "resultados"):
@@ -345,7 +364,10 @@ def lote(op):
                     fila.update(estado="PENDIENTE", motivo="Lote interrumpido")
                     guardar(detalle / "estado.csv", plan)
                     return
-                recoger(taller, detalle)
+                try:
+                    recoger(taller, detalle)
+                except OSError as e:
+                    r, motivo = None, f"No se pudieron guardar sus archivos: {e}"
                 if r is None:
                     fila.update(estado="EXCLUIDA", motivo=motivo)
                     print(f"[{i+1}/{len(plan)}] {caso} s{semilla} {m} · EXCLUIDA {motivo} · Traza {consola.name}",
@@ -397,8 +419,14 @@ def lote(op):
             procesos.detener()
             for h in en_marcha:
                 h.cancel()
-    shutil.rmtree(detalle / "en_curso", ignore_errors=True)
+    shutil.rmtree(detalle / "tmp", ignore_errors=True)
     guardar(detalle / "estado.csv", plan)
+    if intentos:
+        guardar(detalle / "intentos.csv", intentos)
+    final = [buenas[j] for j in sorted(buenas)]
+    if final and not guardar(carpeta / "comparacion.csv", final):
+        guardar(carpeta / "comparacion_completa.csv", final)
+        print("Usa comparacion_completa.csv: comparacion.csv estaba abierto y ha quedado sin actualizar.")
     if cambio.is_set():
         print("Lote detenido: el código del proyecto ha cambiado (¿otra rama?). "
               f"Lo validado hasta ahora sirve. Vuelve a lanzarlo. {carpeta}")
@@ -427,10 +455,10 @@ def recoger(taller, detalle):
 
 # Experimentos del plan. E1 es la orden normal, sin --experimento. Cada variante es un lote.
 EXPERIMENTOS = {
-    "E2": [dict(nombre="E2_sol_fuerte", clima="SOL_FUERTE"), dict(nombre="E2_nublado", clima="NUBLADO")],
-    "E3": [dict(nombre=f"E3_estrategicos_{p:03d}", pct_a=p) for p in (0, 25, 50, 100)],
+    "E2": [dict(nombre="E2_sol", clima="SOL_FUERTE"), dict(nombre="E2_nublado", clima="NUBLADO")],
+    "E3": [dict(nombre=f"E3_A{p:03d}", pct_a=p) for p in (0, 25, 50, 100)],
     # Con mas viviendas el primer periodo tarda mas. El plazo solo se agota si falta alguien.
-    "E4": [dict(nombre=f"E4_viviendas_{n:03d}", n=n, limite=n, admision_ms=a, trabajo_ms=3 * a)
+    "E4": [dict(nombre=f"E4_N{n:03d}", n=n, limite=n, admision_ms=a, trabajo_ms=3 * a)
            for n, a in ((12, 10000), (50, 60000), (100, 180000))],
 }
 
