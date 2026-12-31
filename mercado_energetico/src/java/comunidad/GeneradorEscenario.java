@@ -155,6 +155,12 @@ public class GeneradorEscenario {
         out.println("        }");
         out.println("        scheme esquema_15m : ciclo_mercado_15m");
         out.println("    }");
+        // Los lotes se ejecutan desde su carpeta de resultados y leen aqui los agentes, sin copiarlos.
+        String fuentes = System.getProperty("rutaFuentes");
+        if (fuentes != null) {
+            out.println("    asl-path: \"" + fuentes + "/agt\"");
+            out.println("    org-path: \"" + fuentes + "/org\"");
+        }
         out.println("}");
 
         out.close();

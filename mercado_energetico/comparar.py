@@ -1,12 +1,12 @@
 """Lotes reproducibles de SIAX. Ejecutar por separado del visor y de otros lotes."""
 import argparse
 import csv
+import hashlib
 import os
 import re
 import shutil
 import subprocess as sp
 import sys
-import tempfile
 import uuid
 from datetime import datetime
 from decimal import Decimal as D, InvalidOperation
@@ -122,7 +122,7 @@ def preparar():
 
 
 def version_codigo():
-    """Commit con el que se lanza el lote. Sustituye a guardar una copia del proyecto."""
+    """Commit con el que se lanza el lote. Basta para recuperar el codigo sin copiarlo."""
     try:
         def git(*a):
             return sp.run(["git", *a], cwd=RAIZ, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
@@ -132,44 +132,24 @@ def version_codigo():
         return "desconocida"
 
 
-def preparar_taller(taller):
-    """Copia de trabajo temporal, fuera del proyecto. Un cambio de rama no afecta al lote en marcha."""
-    (taller / "log").mkdir()
-    (taller / "resultados").mkdir()
-    # El manejador gráfico que JaCaMo carga por defecto requiere una pantalla.
-    (taller / "consola.properties").write_text(
-        "handlers=java.util.logging.ConsoleHandler\n.level=INFO\njava.util.logging.ConsoleHandler.level=INFO\n",
-        encoding="ascii")
-    shutil.copy2(RAIZ / "escenario.properties", taller)
-    shutil.copytree(RAIZ / "src", taller / "src")
-    argumentos = (RAIZ / "build/siax.args").read_text(encoding="utf-8")
-    clases = RAIZ / "build/classes"
-    if clases.is_dir() and clases.as_posix() in argumentos:
-        shutil.copytree(clases, taller / "classes")
-        argumentos = argumentos.replace(clases.as_posix(), (taller / "classes").as_posix())
-    else:
-        print("Aviso: no se pudieron copiar las clases. No compiles ni cambies de rama durante el lote.", flush=True)
-    (taller / "siax.args").write_text(argumentos, encoding="utf-8")
+def huella_codigo():
+    """El lote lee el codigo del propio proyecto, sin copiarlo. La huella detecta si cambia a mitad."""
+    h = hashlib.sha256()
+    for base in (RAIZ / "src", RAIZ / "build/classes"):
+        for f in sorted(p for p in base.rglob("*") if p.is_file()):
+            h.update(f.relative_to(RAIZ).as_posix().encode())
+            h.update(f.read_bytes())
+    return h.hexdigest()
 
 
-def recoger(taller, detalle):
-    """Pasa al lote lo que ha escrito una ejecución. Los resúmenes se acumulan en el taller."""
-    for origen, destino in ((taller / "log", "log"), (taller / "resultados", "resultados")):
-        for f in origen.iterdir():
-            if f.name.startswith("resumen_"):
-                shutil.copy2(f, detalle / destino)
-            else:
-                shutil.move(str(f), str(detalle / destino / f.name))
-
-
-def ejecutar(op, caso, semilla, mecanismo, ident, consola, taller):
+def ejecutar(op, caso, semilla, mecanismo, ident, consola):
     paneles, factor = CASOS[caso]
     ajustes = dict(idExperimento=ident, mecanismo=mecanismo, semilla=semilla, numViviendas=op.n,
                    viviendasPorPlanta=op.planta, totalIntervalos=op.periodos,
                    panelesBasePorVivienda=paneles, factorDemanda=factor, pausaMs=0,
                    mostrarWeb="false", salirAlFinalizar="true", averiaBateria="false",
                    averiaSolar="false", averiaPermutador="false", pruebaTimeout="false",
-                   logDetallado="true")
+                   logDetallado="true", rutaFuentes=(RAIZ / "src").as_posix())
     if op.bilateral_ms is not None:
         ajustes["bilateralTimeoutMs"] = op.bilateral_ms
     if op.politica_reserva:
@@ -190,17 +170,19 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola, taller):
         ajustes.update(pctPerfilA=op.pct_a, pctPerfilB=0, pctPerfilC=100 - op.pct_a, pctPerfilD=0)
     if op.prueba:
         ajustes["socInicialPct"] = 90
-    cmd = ["java", "@" + str(taller / "siax.args"), "-Djava.awt.headless=true"]
+    cmd = ["java", "@" + str(RAIZ / "build/siax.args"), "-Djava.awt.headless=true"]
     cmd.extend(f"-D{k}={v}" for k, v in ajustes.items())
     with consola.open("wb") as f:
         for orden in (["comunidad.GeneradorEscenario"],
                       ["jacamo.infra.JaCaMoLauncher", "comunidad_energetica.jcm",
                        "--log-conf", "consola.properties"]):
-            sp.run(cmd+orden, cwd=taller, stdout=f, stderr=sp.STDOUT, check=True, timeout=op.timeout)
+            sp.run(cmd+orden, cwd=consola.parent.parent, stdout=f, stderr=sp.STDOUT, check=True, timeout=op.timeout)
 
 
 def lote(op):
     marca = datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
+    if op.nombre:
+        marca = op.nombre + "_" + marca
     if op.prueba:
         marca = "prueba_" + marca
     carpeta = SALIDA / "lotes" / marca
@@ -209,14 +191,10 @@ def lote(op):
     datos = detalle / "resultados"
     for d in (carpeta / "viviendas", detalle / "log", detalle / "consola", datos):
         d.mkdir(parents=True)
-    taller = Path(tempfile.mkdtemp(prefix="siax_"))
-    try:
-        return ejecutar_lote(op, marca, carpeta, detalle, datos, taller)
-    finally:
-        shutil.rmtree(taller, ignore_errors=True)
-
-
-def ejecutar_lote(op, marca, carpeta, detalle, datos, taller):
+    # El manejador gráfico que JaCaMo carga por defecto requiere una pantalla.
+    (detalle / "consola.properties").write_text(
+        "handlers=java.util.logging.ConsoleHandler\n.level=INFO\njava.util.logging.ConsoleHandler.level=INFO\n",
+        encoding="ascii")
     (detalle / "opciones.txt").write_text(
         f"codigo={version_codigo()}\n" + "".join(f"{k}={v}\n" for k, v in vars(op).items()), encoding="utf-8")
     shutil.copy2(RAIZ / "escenario.properties", detalle)
@@ -225,7 +203,7 @@ def ejecutar_lote(op, marca, carpeta, detalle, datos, taller):
     print(f"{len(plan)} ejecuciones previstas. Seguimiento en {carpeta}", flush=True)
     guardar(detalle / "estado.csv", plan)
     preparar()
-    preparar_taller(taller)
+    huella = huella_codigo()
     control = None
     intentos, buenas = [], []
     for i, fila in enumerate(plan, 1):
@@ -240,10 +218,8 @@ def ejecutar_lote(op, marca, carpeta, detalle, datos, taller):
             consola = detalle / "consola" / (ident + ".txt")
             incidencia = ""
             try:
-                try:
-                    ejecutar(op, caso, semilla, m, ident, consola, taller)
-                finally:
-                    recoger(taller, detalle)
+                ejecutar(op, caso, semilla, m, ident, consola)
+                exigir(huella_codigo() == huella, "El código cambió durante la ejecución")
                 incidencia = incidencias_arranque(consola)
                 exigir(not incidencia, incidencia)
                 r = validar(datos, ident, m, op.n, semilla, op.periodos, caso, op.planta, control)
@@ -282,12 +258,24 @@ def ejecutar_lote(op, marca, carpeta, detalle, datos, taller):
             intentos.append(fila.copy())
             guardar(detalle / "intentos.csv", intentos)
             guardar(detalle / "estado.csv", plan)
+            if huella_codigo() != huella:
+                print("Lote detenido: el código del proyecto ha cambiado (¿otra rama?). "
+                      f"Lo validado hasta ahora sirve. Vuelve a lanzarlo. {carpeta}")
+                return 2
             if fila["estado"] == "VALIDADA" or (control is None and m != "SIN_MERCADO"):
                 break
     print(f"Validadas {len(buenas)}/{len(plan)}. Intentos {len(intentos)}. Revisa {carpeta}")
     if op.prueba:
         print("Prueba técnica de tres intervalos. Excluir de los resultados del trabajo.")
     return 0 if len(buenas) == len(plan) else 1
+
+
+# Experimentos del plan. E1 es la orden normal, sin --experimento. Cada variante es un lote.
+EXPERIMENTOS = {
+    "E2": [dict(nombre="E2_sol_fuerte", clima="SOL_FUERTE"), dict(nombre="E2_nublado", clima="NUBLADO")],
+    "E3": [dict(nombre=f"E3_estrategicos_{p:03d}", pct_a=p) for p in (0, 25, 50, 100)],
+    "E4": [dict(nombre=f"E4_viviendas_{n:03d}", n=n, limite=n) for n in (50, 100)],
+}
 
 
 def main():
@@ -310,7 +298,10 @@ def main():
     p.add_argument("--clima", choices=("VARIABLE", "SOL_FUERTE", "NORMAL", "NUBLADO"))
     p.add_argument("--pct-a", type=int, help="Porcentaje de estrategicos; el resto son sinceros (C)")
     p.add_argument("--limite", type=int, help="Viviendas por ronda de subasta")
+    p.add_argument("--experimento", choices=tuple(EXPERIMENTOS),
+                   help="E2 clima, E3 porcentaje de estrategicos o E4 tamano, un lote por variante")
     op = p.parse_args()
+    op.nombre = ""
     if op.dias < 1 or (op.limite is not None and op.limite < 2) or (op.pct_a is not None and not 0 <= op.pct_a <= 100):
         p.error("Comprueba --dias, --limite y --pct-a")
     if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms, op.bilateral_ms)):
@@ -332,7 +323,16 @@ def main():
         exigir(len(op.semillas) > 0, "Rango vacío")
     except (ValueError, OverflowError):
         p.error("Usa una lista como 1,2,42 o un rango creciente como 1-20")
-    return lote(op)
+    if not op.experimento:
+        return lote(op)
+    salida = 0
+    for variante in EXPERIMENTOS[op.experimento]:
+        print(f"== {variante['nombre']}", flush=True)
+        codigo = lote(argparse.Namespace(**{**vars(op), **variante}))
+        if codigo == 2:
+            return codigo
+        salida = max(salida, codigo)
+    return salida
 
 
 if __name__ == "__main__":

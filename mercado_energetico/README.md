@@ -32,7 +32,7 @@ En Moise el plan paralelo de G1, G2 y G3 permite solapamiento entre viviendas. E
 
 Las ejecuciones individuales escriben `log/simulacion_*.log` y `resultados/metricas_*.csv` con identificador, mecanismo, N y semilla. El resumen compatible se amplía. Un cambio de cabecera conserva la tabla anterior en otro archivo. Las averías forzadas, coberturas parciales o cierres inválidos se separan en `resumen_excluidas.csv` cuando es posible exportar.
 
-`python3 comparar.py 12 5 --casos base,solar --semillas 42` compila una vez mediante Gradle y arranca una JVM independiente por caso e intento. Usa Python 3.9+ sin paquetes adicionales. Los resultados quedan en `resultados/lotes/<id>/`, sin copiar el proyecto: `detalle/opciones.txt` anota el commit con el que se lanzó. El lote trabaja sobre una copia temporal del código, que se borra al terminar. Las opciones del lote fijan semilla, mecanismo, tamaño, planta, paneles, factor de demanda y duración. El plazo bilateral solo se fija con `--bilateral-ms`. Se desactivan averías y visor. Los demás valores proceden de `escenario.properties`, que se guarda en `detalle/`. No lances otra simulación durante una tanda, porque alteraría los tiempos.
+`python3 comparar.py 12 5 --casos base,solar --semillas 42` compila una vez mediante Gradle y arranca una JVM independiente por caso e intento. Usa Python 3.9+ sin paquetes adicionales. Los resultados quedan en `resultados/lotes/<id>/`, sin copiar el proyecto: `detalle/opciones.txt` anota el commit con el que se lanzó. El lote lee el código del propio proyecto. Si cambia a mitad (por ejemplo, al cambiar de rama), se detiene y conserva lo validado. Las opciones del lote fijan semilla, mecanismo, tamaño, planta, paneles, factor de demanda y duración. El plazo bilateral solo se fija con `--bilateral-ms`. Se desactivan averías y visor. Los demás valores proceden de `escenario.properties`, que se guarda en `detalle/`. No lances otra simulación durante una tanda, porque alteraría los tiempos.
 
 | Fichero del lote | Cómo se usa |
 |---|---|
@@ -112,13 +112,15 @@ Para ver quién gana y quién pierde, cada ejecución escribe `resultados/vivien
 hogar, su coste sin mercado y su ahorro real. Ahí la carga final se valora a lo que daría verterla. El resumen
 añade `precio_medio_eur`, `gini_ahorro_real` y `viviendas_que_pierden`.
 
-`comparar.py` simula dos días por defecto. Opciones para los experimentos: `--dias`, `--clima`, `--limite`
+`comparar.py` simula dos días por defecto. `--experimento` lanza E2 (clima), E3 (0, 25, 50 y 100 % de
+estratégicos) o E4 (50 y 100 viviendas), con un lote por variante. Opciones para los experimentos: `--dias`, `--clima`, `--limite`
 (viviendas por ronda) y `--pct-a` (porcentaje de estratégicos, el resto sinceros):
 
 ```bash
 python3 comparar.py 12 5 --semillas 1-20 --reintentos 1
-python3 comparar.py 12 5 --semillas 1-20 --pct-a 25 --reintentos 1
-python3 comparar.py 50 5 --semillas 1-5 --limite 50 --reintentos 1
+python3 comparar.py 12 5 --experimento E2 --semillas 1-20 --reintentos 1
+python3 comparar.py 12 5 --experimento E3 --semillas 1-20 --reintentos 1
+python3 comparar.py 50 5 --experimento E4 --semillas 1-3 --dias 1 --reintentos 1
 ```
 
 Al finalizar, el visor conserva el último estado recibido. Recarga la página para ver otra ejecución.
