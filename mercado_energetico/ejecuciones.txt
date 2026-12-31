@@ -27,7 +27,7 @@ usa 4 paneles y factor 1, solar usa 5 y factor 1, moderado usa 4 y factor 0.56.
 La prueba corta usa tres intervalos y 90 % de carga inicial y va en una carpeta
 propia. No sirve para medir el rendimiento económico diario.
 
-Comprueba resultados/lotes/<id>/estado.csv antes de analizar comparacion.csv.
+Comprueba resultados/lotes/<id>/detalle/estado.csv antes de analizar comparacion.csv.
 Cada semilla añade cinco ejecuciones por caso. El plazo por proceso Java es de
 1800 segundos por defecto. Se puede ampliar con --timeout 3600.
 

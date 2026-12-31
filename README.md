@@ -68,7 +68,7 @@ Usa un `-DidExperimento` distinto por ejecución manual. El identificador, mecan
 
 ## Comparar los mecanismos
 
-Desde `mercado_energetico`, con Java 21 y Python 3.9 o posterior, ejecuta `python3 comparar.py 12 5 --semillas 42 --casos base,solar`. En Windows puedes utilizar `py -3`. Cada lote tiene su propia carpeta en `resultados/lotes/`. Consulta `estado.csv` para verificar la cobertura y `comparacion.csv` para analizar las parejas válidas. `--prueba` hace una comprobación corta sin valor experimental.
+Desde `mercado_energetico`, con Java 21 y Python 3.9 o posterior, ejecuta `python3 comparar.py 12 5 --semillas 42 --casos base,solar`. En Windows puedes utilizar `py -3`. Cada lote tiene su propia carpeta en `resultados/lotes/`. Consulta `detalle/estado.csv` para verificar la cobertura y `comparacion.csv` para analizar las parejas válidas. `--prueba` hace una comprobación corta sin valor experimental.
 
 La diferencia de factura se calcula con el mismo escenario y semilla frente a `SIN_MERCADO`. Interprétala junto con el cambio de carga final. El margen P2P mide el diferencial de tarifas sobre los intercambios. Los pagos internos se cancelan al sumar la factura del edificio. Consulta el [protocolo y los límites del modelo](mercado_energetico/README.md).
 

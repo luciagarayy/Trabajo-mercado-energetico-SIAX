@@ -32,14 +32,15 @@ En Moise el plan paralelo de G1, G2 y G3 permite solapamiento entre viviendas. E
 
 Las ejecuciones individuales escriben `log/simulacion_*.log` y `resultados/metricas_*.csv` con identificador, mecanismo, N y semilla. El resumen compatible se amplía. Un cambio de cabecera conserva la tabla anterior en otro archivo. Las averías forzadas, coberturas parciales o cierres inválidos se separan en `resumen_excluidas.csv` cuando es posible exportar.
 
-`python3 comparar.py 12 5 --casos base,solar --semillas 42` compila una vez mediante Gradle y arranca una JVM independiente por caso e intento. Usa Python 3.9+ sin paquetes adicionales. Cada lote lleva copia de la configuración y las fuentes de agentes en `resultados/lotes/<id>/`. Las opciones del lote fijan semilla, mecanismo, tamaño, planta, paneles, factor de demanda y duración. El plazo bilateral solo se fija con `--bilateral-ms`. Se desactivan averías y visor. Los demás valores proceden del fichero copiado. No edites el código durante una tanda.
+`python3 comparar.py 12 5 --casos base,solar --semillas 42` compila una vez mediante Gradle y arranca una JVM independiente por caso e intento. Usa Python 3.9+ sin paquetes adicionales. Los resultados quedan en `resultados/lotes/<id>/`, sin copiar el proyecto: `detalle/opciones.txt` anota el commit con el que se lanzó. El lote trabaja sobre una copia temporal del código, que se borra al terminar. Las opciones del lote fijan semilla, mecanismo, tamaño, planta, paneles, factor de demanda y duración. El plazo bilateral solo se fija con `--bilateral-ms`. Se desactivan averías y visor. Los demás valores proceden de `escenario.properties`, que se guarda en `detalle/`. No lances otra simulación durante una tanda, porque alteraría los tiempos.
 
 | Fichero del lote | Cómo se usa |
 |---|---|
-| `estado.csv` | Una fila por ejecución prevista, desde antes de compilar. Permite localizar pendientes y exclusiones. |
-| `intentos.csv` | Conserva los intentos fallidos y sus reintentos, cada uno con ID propio. |
 | `comparacion.csv` | Solo parejas validadas contra el control real. Se crea cuando hay resultados válidos. |
-| `resultados/`, `log/` y `*.txt` | Resultados brutos e incidencias de cada proceso, incluso si falta una fila. |
+| `viviendas/` | Un CSV por ejecución validada, con el coste y el ahorro real de cada vivienda. |
+| `detalle/estado.csv` | Una fila por ejecución prevista, desde antes de compilar. Permite localizar pendientes y exclusiones. |
+| `detalle/intentos.csv` | Conserva los intentos fallidos y sus reintentos, cada uno con ID propio. |
+| `detalle/resultados/`, `detalle/log/` y `detalle/consola/` | Resultados brutos e incidencias de cada proceso, incluso si falta una fila. |
 
 Un fallo de preparación impide arrancar el lote. Un fallo individual deja constancia y se continúa con la siguiente ejecución. Un acuerdo de estado incierto invalida la ejecución porque liquidar de nuevo podría duplicar energía o dinero. Si el control falla, el grupo queda sin comparación. El proceso termina con código distinto de cero cuando quedan ejecuciones sin validar. Los vencimientos bilaterales ordinarios son resultados del protocolo y se contabilizan aparte.
 

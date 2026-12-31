@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess as sp
 import sys
+import tempfile
 import uuid
 from datetime import datetime
 from decimal import Decimal as D, InvalidOperation
@@ -120,7 +121,48 @@ def preparar():
     sp.run([gradle, "prepararLote"], cwd=RAIZ, check=True, timeout=900)
 
 
-def ejecutar(op, caso, semilla, mecanismo, ident, consola):
+def version_codigo():
+    """Commit con el que se lanza el lote. Sustituye a guardar una copia del proyecto."""
+    try:
+        def git(*a):
+            return sp.run(["git", *a], cwd=RAIZ, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+        cambios = git("diff", "HEAD", "--ignore-space-at-eol", "--stat", "--", ".")
+        return git("rev-parse", "HEAD") + (" con cambios sin guardar" if cambios else "")
+    except (sp.SubprocessError, OSError):
+        return "desconocida"
+
+
+def preparar_taller(taller):
+    """Copia de trabajo temporal, fuera del proyecto. Un cambio de rama no afecta al lote en marcha."""
+    (taller / "log").mkdir()
+    (taller / "resultados").mkdir()
+    # El manejador gráfico que JaCaMo carga por defecto requiere una pantalla.
+    (taller / "consola.properties").write_text(
+        "handlers=java.util.logging.ConsoleHandler\n.level=INFO\njava.util.logging.ConsoleHandler.level=INFO\n",
+        encoding="ascii")
+    shutil.copy2(RAIZ / "escenario.properties", taller)
+    shutil.copytree(RAIZ / "src", taller / "src")
+    argumentos = (RAIZ / "build/siax.args").read_text(encoding="utf-8")
+    clases = RAIZ / "build/classes"
+    if clases.is_dir() and clases.as_posix() in argumentos:
+        shutil.copytree(clases, taller / "classes")
+        argumentos = argumentos.replace(clases.as_posix(), (taller / "classes").as_posix())
+    else:
+        print("Aviso: no se pudieron copiar las clases. No compiles ni cambies de rama durante el lote.", flush=True)
+    (taller / "siax.args").write_text(argumentos, encoding="utf-8")
+
+
+def recoger(taller, detalle):
+    """Pasa al lote lo que ha escrito una ejecución. Los resúmenes se acumulan en el taller."""
+    for origen, destino in ((taller / "log", "log"), (taller / "resultados", "resultados")):
+        for f in origen.iterdir():
+            if f.name.startswith("resumen_"):
+                shutil.copy2(f, detalle / destino)
+            else:
+                shutil.move(str(f), str(detalle / destino / f.name))
+
+
+def ejecutar(op, caso, semilla, mecanismo, ident, consola, taller):
     paneles, factor = CASOS[caso]
     ajustes = dict(idExperimento=ident, mecanismo=mecanismo, semilla=semilla, numViviendas=op.n,
                    viviendasPorPlanta=op.planta, totalIntervalos=op.periodos,
@@ -148,13 +190,13 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
         ajustes.update(pctPerfilA=op.pct_a, pctPerfilB=0, pctPerfilC=100 - op.pct_a, pctPerfilD=0)
     if op.prueba:
         ajustes["socInicialPct"] = 90
-    cmd = ["java", "@" + str(RAIZ / "build/siax.args"), "-Djava.awt.headless=true"]
+    cmd = ["java", "@" + str(taller / "siax.args"), "-Djava.awt.headless=true"]
     cmd.extend(f"-D{k}={v}" for k, v in ajustes.items())
     with consola.open("wb") as f:
         for orden in (["comunidad.GeneradorEscenario"],
                       ["jacamo.infra.JaCaMoLauncher", "comunidad_energetica.jcm",
                        "--log-conf", "consola.properties"]):
-            sp.run(cmd+orden, cwd=consola.parent, stdout=f, stderr=sp.STDOUT, check=True, timeout=op.timeout)
+            sp.run(cmd+orden, cwd=taller, stdout=f, stderr=sp.STDOUT, check=True, timeout=op.timeout)
 
 
 def lote(op):
@@ -162,24 +204,28 @@ def lote(op):
     if op.prueba:
         marca = "prueba_" + marca
     carpeta = SALIDA / "lotes" / marca
-    carpeta.mkdir(parents=True)
-    # Aislar el JCM, los logs y los CSV. Una prueba corta nunca contamina un día completo.
-    (carpeta / "log").mkdir()
-    datos = carpeta / "resultados"
-    datos.mkdir()
-    # El manejador gráfico que JaCaMo carga por defecto requiere una pantalla.
-    (carpeta / "consola.properties").write_text(
-        "handlers=java.util.logging.ConsoleHandler\n.level=INFO\njava.util.logging.ConsoleHandler.level=INFO\n",
-        encoding="ascii")
-    (carpeta / "opciones.txt").write_text(
-        "".join(f"{k}={v}\n" for k, v in vars(op).items()), encoding="utf-8")
-    shutil.copy2(RAIZ / "escenario.properties", carpeta)
-    shutil.copytree(RAIZ / "src", carpeta / "src")
+    # Arriba, solo resultados. Lo necesario para revisar una ejecución va en detalle/.
+    detalle = carpeta / "detalle"
+    datos = detalle / "resultados"
+    for d in (carpeta / "viviendas", detalle / "log", detalle / "consola", datos):
+        d.mkdir(parents=True)
+    taller = Path(tempfile.mkdtemp(prefix="siax_"))
+    try:
+        return ejecutar_lote(op, marca, carpeta, detalle, datos, taller)
+    finally:
+        shutil.rmtree(taller, ignore_errors=True)
+
+
+def ejecutar_lote(op, marca, carpeta, detalle, datos, taller):
+    (detalle / "opciones.txt").write_text(
+        f"codigo={version_codigo()}\n" + "".join(f"{k}={v}\n" for k, v in vars(op).items()), encoding="utf-8")
+    shutil.copy2(RAIZ / "escenario.properties", detalle)
     plan = [dict(caso=c, semilla=s, mecanismo=m, estado="PENDIENTE", id_experimento="", motivo="")
             for c in op.casos for s in op.semillas for m in MECANISMOS]
     print(f"{len(plan)} ejecuciones previstas. Seguimiento en {carpeta}", flush=True)
-    guardar(carpeta / "estado.csv", plan)
+    guardar(detalle / "estado.csv", plan)
     preparar()
+    preparar_taller(taller)
     control = None
     intentos, buenas = [], []
     for i, fila in enumerate(plan, 1):
@@ -189,12 +235,15 @@ def lote(op):
         for vuelta in range(op.reintentos+1):
             ident = f"{marca}_{caso}_{i}_{vuelta+1}"
             fila.update(estado="EN_CURSO", id_experimento=ident, motivo="")
-            guardar(carpeta / "estado.csv", plan)
+            guardar(detalle / "estado.csv", plan)
             print(f"[{i}/{len(plan)}] {caso} s{semilla} {m} · intento {vuelta+1}", flush=True)
-            consola = carpeta / (ident + ".txt")
+            consola = detalle / "consola" / (ident + ".txt")
             incidencia = ""
             try:
-                ejecutar(op, caso, semilla, m, ident, consola)
+                try:
+                    ejecutar(op, caso, semilla, m, ident, consola, taller)
+                finally:
+                    recoger(taller, detalle)
                 incidencia = incidencias_arranque(consola)
                 exigir(not incidencia, incidencia)
                 r = validar(datos, ident, m, op.n, semilla, op.periodos, caso, op.planta, control)
@@ -207,10 +256,10 @@ def lote(op):
             except (sp.SubprocessError, OSError, ValueError, KeyError, TypeError, InvalidOperation, csv.Error) as e:
                 motivo = str(e)
                 if not incidencia:
-                    detalle = incidencias_arranque(consola)
-                    if detalle:
-                        motivo += " · " + detalle
-                log = carpeta / "log" / f"simulacion_{ident}_{m.lower()}_n{op.n}_s{semilla}.log"
+                    traza = incidencias_arranque(consola)
+                    if traza:
+                        motivo += " · " + traza
+                log = detalle / "log" / f"simulacion_{ident}_{m.lower()}_n{op.n}_s{semilla}.log"
                 if log.is_file():
                     with log.open(encoding="utf-8", errors="replace") as f:
                         aviso = next((v.strip() for v in f if "[INCOMPLETA]" in v), "")
@@ -224,12 +273,15 @@ def lote(op):
                 fila.update(estado="VALIDADA")
                 buenas.append(dict(caso=caso, id_control=control["id_experimento"], **r))
                 guardar(carpeta / "comparacion.csv", buenas)
+                sufijo = f"{m.lower()}_n{op.n}_s{semilla}.csv"
+                shutil.copy2(datos / f"viviendas_{ident}_{sufijo}",
+                             carpeta / "viviendas" / f"{caso}_semilla{semilla:02d}_{m.lower()}.csv")
                 print("  Ahorro", r["ahorro_vs_sin_mercado_eur"], "€ · Δ carga",
                       r["delta_carga_final_kwh"], "kWh · esperas bilaterales agotadas",
                       r["timeouts_bilaterales"], flush=True)
             intentos.append(fila.copy())
-            guardar(carpeta / "intentos.csv", intentos)
-            guardar(carpeta / "estado.csv", plan)
+            guardar(detalle / "intentos.csv", intentos)
+            guardar(detalle / "estado.csv", plan)
             if fila["estado"] == "VALIDADA" or (control is None and m != "SIN_MERCADO"):
                 break
     print(f"Validadas {len(buenas)}/{len(plan)}. Intentos {len(intentos)}. Revisa {carpeta}")
