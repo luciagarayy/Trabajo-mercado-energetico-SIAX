@@ -1,13 +1,16 @@
 """Lotes reproducibles de SIAX. Ejecutar por separado del visor y de otros lotes."""
 import argparse
 import csv
+import ctypes
 import hashlib
 import os
 import re
 import shutil
 import subprocess as sp
 import sys
+import threading
 import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 from decimal import Decimal as D, InvalidOperation
 from pathlib import Path
@@ -121,6 +124,88 @@ def preparar():
     sp.run([gradle, "prepararLote"], cwd=RAIZ, check=True, timeout=900)
 
 
+def memoria_libre_gb():
+    """Memoria disponible en Windows, Linux o macOS, sin instalar nada. None si no se puede saber."""
+    try:
+        if os.name == "nt":
+            class Estado(ctypes.Structure):
+                _fields_ = [("longitud", ctypes.c_ulong), ("carga", ctypes.c_ulong)] + [
+                    (k, ctypes.c_ulonglong) for k in ("total", "libre", "total_pag", "libre_pag",
+                                                      "total_virt", "libre_virt", "libre_ext")]
+            e = Estado(longitud=ctypes.sizeof(Estado))
+            return e.libre / 2**30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(e)) else None
+        if sys.platform == "darwin":
+            total = sp.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True, timeout=10)
+            return int(total.stdout) / 2**30 / 2  # macOS no da un valor directo: se cuenta la mitad
+        for linea in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            if linea.startswith("MemAvailable:"):
+                return int(linea.split()[1]) / 2**20
+    except (OSError, ValueError, AttributeError, sp.SubprocessError):
+        pass
+    return None
+
+
+def recursos(n):
+    """(-Xmx, GB por simulacion, hilos por simulacion), medidos con 12, 50 y 100 viviendas."""
+    if n <= 20:
+        return "768m", 0.9, 1.5
+    if n <= 60:
+        return "2g", 2.5, 4
+    return "5g", 5.8, 4
+
+
+def simultaneas(op):
+    """Cuantas simulaciones caben en este equipo, dejando memoria libre para el resto del sistema.
+    Con mas de una por hilo los agentes responden tarde y BILATERAL cierra menos tratos."""
+    hilos, libre = os.cpu_count() or 1, memoria_libre_gb()
+    _, gb, por_simulacion = recursos(op.n)
+    if op.memoria:
+        gb = float(op.memoria[:-1]) / (1024 if op.memoria[-1] in "mM" else 1) * 1.15
+    equipo = f"Equipo: {hilos} hilos, " + ("memoria libre desconocida" if libre is None else f"{libre:.1f} GB libres")
+    if libre is not None and libre < gb:
+        print(f"Aviso: con {op.n} viviendas hacen falta unos {gb:.1f} GB libres. Cierra otros programas.", flush=True)
+    if op.paralelo != "auto":
+        k = int(op.paralelo)
+    else:
+        k = int(hilos / por_simulacion)
+        k = min(k, (2 if op.n <= 20 else 1) if libre is None else int((libre - 1.5) / gb))
+    k = max(1, min(k, len(op.casos) * len(op.semillas) * len(MECANISMOS)))
+    print(f"{equipo}. Simulaciones a la vez: {k}" + (" (automático)" if op.paralelo == "auto" else ""), flush=True)
+    return k
+
+
+class Procesos:
+    """Procesos Java en marcha, para poder pararlos todos si se interrumpe el lote."""
+
+    def __init__(self):
+        self.vivos, self.cerrojo, self.parar = set(), threading.Lock(), threading.Event()
+
+    def correr(self, cmd, cwd, salida, timeout):
+        with self.cerrojo:
+            if self.parar.is_set():
+                raise sp.SubprocessError("Lote interrumpido")
+            p = sp.Popen(cmd, cwd=cwd, stdout=salida, stderr=sp.STDOUT, stdin=sp.DEVNULL)
+            self.vivos.add(p)
+        try:
+            codigo = p.wait(timeout=timeout)
+        except sp.TimeoutExpired:
+            raise sp.SubprocessError(f"Plazo de {timeout} s agotado") from None
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            with self.cerrojo:
+                self.vivos.discard(p)
+        if codigo:
+            raise sp.SubprocessError(f"Java terminó con código {codigo}")
+
+    def detener(self):
+        with self.cerrojo:
+            self.parar.set()
+            for p in self.vivos:
+                p.kill()
+
+
 def version_codigo():
     """Commit con el que se lanza el lote. Basta para recuperar el codigo sin copiarlo."""
     try:
@@ -142,7 +227,7 @@ def huella_codigo():
     return h.hexdigest()
 
 
-def ejecutar(op, caso, semilla, mecanismo, ident, consola):
+def ejecutar(op, caso, semilla, mecanismo, ident, consola, taller, procesos):
     paneles, factor = CASOS[caso]
     ajustes = dict(idExperimento=ident, mecanismo=mecanismo, semilla=semilla, numViviendas=op.n,
                    viviendasPorPlanta=op.planta, totalIntervalos=op.periodos,
@@ -171,15 +256,13 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
     if op.prueba:
         ajustes["socInicialPct"] = 90
     cmd = ["java", "@" + str(RAIZ / "build/siax.args"), "-Djava.awt.headless=true"]
-    memoria = op.memoria or ("5g" if op.n >= 100 else "")
-    if memoria:
-        cmd.append("-Xmx" + memoria)
+    cmd.append("-Xmx" + (op.memoria or recursos(op.n)[0]))
     cmd.extend(f"-D{k}={v}" for k, v in ajustes.items())
     with consola.open("wb") as f:
         for orden in (["comunidad.GeneradorEscenario"],
                       ["jacamo.infra.JaCaMoLauncher", "comunidad_energetica.jcm",
                        "--log-conf", "consola.properties"]):
-            sp.run(cmd+orden, cwd=consola.parent.parent, stdout=f, stderr=sp.STDOUT, check=True, timeout=op.timeout)
+            procesos.correr(cmd+orden, taller, f, op.timeout)
 
 
 def lote(op):
@@ -194,12 +277,10 @@ def lote(op):
     datos = detalle / "resultados"
     for d in (carpeta / "viviendas", detalle / "log", detalle / "consola", datos):
         d.mkdir(parents=True)
-    # El manejador gráfico que JaCaMo carga por defecto requiere una pantalla.
-    (detalle / "consola.properties").write_text(
-        "handlers=java.util.logging.ConsoleHandler\n.level=INFO\njava.util.logging.ConsoleHandler.level=INFO\n",
-        encoding="ascii")
+    k = simultaneas(op)
     (detalle / "opciones.txt").write_text(
-        f"codigo={version_codigo()}\n" + "".join(f"{k}={v}\n" for k, v in vars(op).items()), encoding="utf-8")
+        f"codigo={version_codigo()}\nsimultaneas={k}\n" + "".join(f"{c}={v}\n" for c, v in vars(op).items()),
+        encoding="utf-8")
     shutil.copy2(RAIZ / "escenario.properties", detalle)
     plan = [dict(caso=c, semilla=s, mecanismo=m, estado="PENDIENTE", id_experimento="", motivo="")
             for c in op.casos for s in op.semillas for m in MECANISMOS]
@@ -207,25 +288,41 @@ def lote(op):
     guardar(detalle / "estado.csv", plan)
     preparar()
     huella = huella_codigo()
-    control = None
-    intentos, buenas = [], []
-    for i, fila in enumerate(plan, 1):
+    procesos, cerrojo = Procesos(), threading.Lock()
+    controles, intentos, buenas = {}, [], {}
+    cambio = threading.Event()
+
+    def una(i):
+        """Una simulacion con sus reintentos. Solo escribe en el lote con el cerrojo cogido."""
+        fila = plan[i]
         caso, semilla, m = fila["caso"], fila["semilla"], fila["mecanismo"]
-        if m == "SIN_MERCADO":
-            control = None
         for vuelta in range(op.reintentos+1):
-            ident = f"{marca}_{caso}_{i}_{vuelta+1}"
-            fila.update(estado="EN_CURSO", id_experimento=ident, motivo="")
-            guardar(detalle / "estado.csv", plan)
-            print(f"[{i}/{len(plan)}] {caso} s{semilla} {m} · intento {vuelta+1}", flush=True)
+            if procesos.parar.is_set():
+                return
+            ident = f"{marca}_{caso}_{i+1}_{vuelta+1}"
+            with cerrojo:
+                fila.update(estado="EN_CURSO", id_experimento=ident, motivo="")
+                guardar(detalle / "estado.csv", plan)
             consola = detalle / "consola" / (ident + ".txt")
-            incidencia = ""
+            # Carpeta de trabajo propia: dos simulaciones a la vez no comparten JCM ni resumen.
+            taller = detalle / "en_curso" / f"{i+1}_{vuelta+1}"
+            r, motivo = None, ""
             try:
-                ejecutar(op, caso, semilla, m, ident, consola)
-                exigir(huella_codigo() == huella, "El código cambió durante la ejecución")
+                for d in ("log", "resultados"):
+                    (taller / d).mkdir(parents=True)
+                shutil.copy2(detalle / "escenario.properties", taller)
+                # El manejador gráfico que JaCaMo carga por defecto requiere una pantalla.
+                (taller / "consola.properties").write_text(
+                    "handlers=java.util.logging.ConsoleHandler\n.level=INFO\n"
+                    "java.util.logging.ConsoleHandler.level=INFO\n", encoding="ascii")
+                ejecutar(op, caso, semilla, m, ident, consola, taller, procesos)
+                if huella_codigo() != huella:
+                    cambio.set()
+                exigir(not cambio.is_set(), "El código cambió durante la ejecución")
                 incidencia = incidencias_arranque(consola)
                 exigir(not incidencia, incidencia)
-                r = validar(datos, ident, m, op.n, semilla, op.periodos, caso, op.planta, control)
+                r = validar(taller / "resultados", ident, m, op.n, semilla, op.periodos, caso, op.planta,
+                            controles.get((caso, semilla)))
                 if op.politica_reserva:
                     exigir(r["politica_reserva"] == op.politica_reserva, "Política inesperada")
                 if op.plan_b:
@@ -233,44 +330,99 @@ def lote(op):
                 if op.reserva is not None:
                     exigir(int(r["reserva_base_pct"]) == max(20, op.reserva), "Reserva inesperada")
             except (sp.SubprocessError, OSError, ValueError, KeyError, TypeError, InvalidOperation, csv.Error) as e:
-                motivo = str(e)
-                if not incidencia:
-                    traza = incidencias_arranque(consola)
-                    if traza:
-                        motivo += " · " + traza
-                log = detalle / "log" / f"simulacion_{ident}_{m.lower()}_n{op.n}_s{semilla}.log"
+                r, motivo = None, str(e)
+                traza = incidencias_arranque(consola)
+                if traza and traza not in motivo:
+                    motivo += " · " + traza
+                log = taller / "log" / f"simulacion_{ident}_{m.lower()}_n{op.n}_s{semilla}.log"
                 if log.is_file():
                     with log.open(encoding="utf-8", errors="replace") as f:
                         aviso = next((v.strip() for v in f if "[INCOMPLETA]" in v), "")
                     if aviso:
                         motivo += " · " + aviso
-                fila.update(estado="EXCLUIDA", motivo=motivo)
-                print("  EXCLUIDA", motivo, "· Traza", consola.name, flush=True)
-            else:
-                if m == "SIN_MERCADO":
-                    control = r
-                fila.update(estado="VALIDADA")
-                buenas.append(dict(caso=caso, id_control=control["id_experimento"], **r))
-                guardar(carpeta / "comparacion.csv", buenas)
-                sufijo = f"{m.lower()}_n{op.n}_s{semilla}.csv"
-                shutil.copy2(datos / f"viviendas_{ident}_{sufijo}",
-                             carpeta / "viviendas" / f"{caso}_semilla{semilla:02d}_{m.lower()}.csv")
-                print("  Ahorro", r["ahorro_vs_sin_mercado_eur"], "€ · Δ carga",
-                      r["delta_carga_final_kwh"], "kWh · esperas bilaterales agotadas",
-                      r["timeouts_bilaterales"], flush=True)
-            intentos.append(fila.copy())
-            guardar(detalle / "intentos.csv", intentos)
-            guardar(detalle / "estado.csv", plan)
-            if huella_codigo() != huella:
-                print("Lote detenido: el código del proyecto ha cambiado (¿otra rama?). "
-                      f"Lo validado hasta ahora sirve. Vuelve a lanzarlo. {carpeta}")
-                return 2
-            if fila["estado"] == "VALIDADA" or (control is None and m != "SIN_MERCADO"):
-                break
+            with cerrojo:
+                if procesos.parar.is_set() and r is None:
+                    fila.update(estado="PENDIENTE", motivo="Lote interrumpido")
+                    guardar(detalle / "estado.csv", plan)
+                    return
+                recoger(taller, detalle)
+                if r is None:
+                    fila.update(estado="EXCLUIDA", motivo=motivo)
+                    print(f"[{i+1}/{len(plan)}] {caso} s{semilla} {m} · EXCLUIDA {motivo} · Traza {consola.name}",
+                          flush=True)
+                else:
+                    if m == "SIN_MERCADO":
+                        controles[caso, semilla] = r
+                    fila.update(estado="VALIDADA")
+                    control = controles[caso, semilla]["id_experimento"]
+                    buenas[i] = dict(caso=caso, id_control=control, **r, simultaneas=k)
+                    guardar(carpeta / "comparacion.csv", [buenas[j] for j in sorted(buenas)])
+                    sufijo = f"{m.lower()}_n{op.n}_s{semilla}.csv"
+                    shutil.copy2(datos / f"viviendas_{ident}_{sufijo}",
+                                 carpeta / "viviendas" / f"{caso}_semilla{semilla:02d}_{m.lower()}.csv")
+                    print(f"[{len(buenas)} validadas de {len(plan)}] {caso} s{semilla} {m} · Ahorro",
+                          r["ahorro_vs_sin_mercado_eur"], "€ · Δ carga", r["delta_carga_final_kwh"],
+                          "kWh · esperas bilaterales agotadas", r["timeouts_bilaterales"], flush=True)
+                intentos.append(fila.copy())
+                guardar(detalle / "intentos.csv", intentos)
+                guardar(detalle / "estado.csv", plan)
+            if r is not None or cambio.is_set():
+                return
+
+    # Primero el control de cada semilla. Al validarse se lanzan sus cuatro mecanismos.
+    pasos = len(MECANISMOS)
+    interrumpido = False
+    with ThreadPoolExecutor(max_workers=k) as grupo:
+        en_marcha = {grupo.submit(una, i): i for i in range(0, len(plan), pasos)}
+        try:
+            while en_marcha:
+                # El plazo corto permite atender Ctrl+C tambien en Windows
+                hechas, _ = wait(en_marcha, timeout=1, return_when=FIRST_COMPLETED)
+                for h in hechas:
+                    i = en_marcha.pop(h)
+                    h.result()
+                    if i % pasos or procesos.parar.is_set():
+                        continue
+                    if plan[i]["estado"] == "VALIDADA":
+                        en_marcha.update({grupo.submit(una, j): j for j in range(i+1, i+pasos)})
+                    else:
+                        for j in range(i+1, i+pasos):
+                            plan[j].update(estado="EXCLUIDA", motivo="Sin control válido para comparar")
+                if cambio.is_set() and not procesos.parar.is_set():
+                    procesos.detener()
+        except KeyboardInterrupt:
+            interrumpido = True
+            print("Interrumpido. Parando las simulaciones en marcha...", flush=True)
+        finally:
+            procesos.detener()
+            for h in en_marcha:
+                h.cancel()
+    shutil.rmtree(detalle / "en_curso", ignore_errors=True)
+    guardar(detalle / "estado.csv", plan)
+    if cambio.is_set():
+        print("Lote detenido: el código del proyecto ha cambiado (¿otra rama?). "
+              f"Lo validado hasta ahora sirve. Vuelve a lanzarlo. {carpeta}")
+        return 2
     print(f"Validadas {len(buenas)}/{len(plan)}. Intentos {len(intentos)}. Revisa {carpeta}")
+    if interrumpido:
+        return 130
     if op.prueba:
         print("Prueba técnica de tres intervalos. Excluir de los resultados del trabajo.")
     return 0 if len(buenas) == len(plan) else 1
+
+
+def recoger(taller, detalle):
+    """Pasa al lote lo que ha escrito una simulacion y borra su carpeta de trabajo."""
+    for tipo in ("log", "resultados"):
+        for f in sorted((taller / tipo).glob("*")):
+            destino = detalle / tipo / f.name
+            if f.name.startswith("resumen_") and destino.is_file():
+                filas = f.read_text(encoding="utf-8-sig").splitlines(keepends=True)[1:]
+                with destino.open("a", encoding="utf-8", newline="") as d:
+                    d.writelines(filas)
+            else:
+                shutil.move(str(f), str(destino))
+    shutil.rmtree(taller, ignore_errors=True)
 
 
 # Experimentos del plan. E1 es la orden normal, sin --experimento. Cada variante es un lote.
@@ -303,11 +455,17 @@ def main():
     p.add_argument("--clima", choices=("VARIABLE", "SOL_FUERTE", "NORMAL", "NUBLADO"))
     p.add_argument("--pct-a", type=int, help="Porcentaje de estrategicos; el resto son sinceros (C)")
     p.add_argument("--limite", type=int, help="Viviendas por ronda de subasta")
-    p.add_argument("--memoria", help="Memoria de Java, por ejemplo 6g. Con 100 viviendas o mas usa 5g")
+    p.add_argument("--paralelo", default="auto",
+                   help="Simulaciones a la vez. auto lo calcula segun los nucleos y la memoria libre del equipo")
+    p.add_argument("--memoria", help="Memoria maxima de cada Java, por ejemplo 768m o 6g")
     p.add_argument("--experimento", choices=tuple(EXPERIMENTOS),
                    help="E2 clima, E3 porcentaje de estrategicos o E4 tamano, un lote por variante")
     op = p.parse_args()
     op.nombre = ""
+    if op.paralelo != "auto" and not (op.paralelo.isdigit() and int(op.paralelo) > 0):
+        p.error("--paralelo admite auto o un numero mayor que cero")
+    if op.memoria and not re.fullmatch(r"[1-9]\d*[mMgG]", op.memoria):
+        p.error("--memoria debe ser como 768m o 6g")
     if op.dias < 1 or (op.limite is not None and op.limite < 2) or (op.pct_a is not None and not 0 <= op.pct_a <= 100):
         p.error("Comprueba --dias, --limite y --pct-a")
     if any(v is not None and v <= 0 for v in (op.admision_ms, op.trabajo_ms, op.bilateral_ms)):
@@ -335,7 +493,7 @@ def main():
     for variante in EXPERIMENTOS[op.experimento]:
         print(f"== {variante['nombre']}", flush=True)
         codigo = lote(argparse.Namespace(**{**vars(op), **variante}))
-        if codigo == 2:
+        if codigo in (2, 130):
             return codigo
         salida = max(salida, codigo)
     return salida

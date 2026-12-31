@@ -113,7 +113,12 @@ hogar, su coste sin mercado y su ahorro real. Ahí la carga final se valora a lo
 añade `precio_medio_eur`, `gini_ahorro_real` y `viviendas_que_pierden`.
 
 `comparar.py` simula dos días por defecto. `--experimento` lanza E2 (clima), E3 (0, 25, 50 y 100 % de
-estratégicos) o E4 (12, 50 y 100 viviendas), con un lote por variante. Con 100
+estratégicos) o E4 (12, 50 y 100 viviendas), con un lote por variante.
+
+Las simulaciones se reparten entre los núcleos. `comparar.py` mira los hilos y la memoria libre de cada equipo y
+decide cuántas lanza a la vez; lo indica al empezar. Con `--paralelo 4` se fija a mano y con `--paralelo 1` van de
+una en una, que es lo adecuado para comparar `tiempo_medio_ms`. La columna `simultaneas` deja constancia. Si
+`timeouts_bilaterales` deja de ser 0, baja el número. Con 100
 viviendas Java necesita unos 5 GB de memoria libre. Opciones para los experimentos: `--dias`, `--clima`, `--limite`
 (viviendas por ronda) y `--pct-a` (porcentaje de estratégicos, el resto sinceros):
 
