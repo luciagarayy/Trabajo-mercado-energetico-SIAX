@@ -171,6 +171,9 @@ def ejecutar(op, caso, semilla, mecanismo, ident, consola):
     if op.prueba:
         ajustes["socInicialPct"] = 90
     cmd = ["java", "@" + str(RAIZ / "build/siax.args"), "-Djava.awt.headless=true"]
+    memoria = op.memoria or ("5g" if op.n >= 100 else "")
+    if memoria:
+        cmd.append("-Xmx" + memoria)
     cmd.extend(f"-D{k}={v}" for k, v in ajustes.items())
     with consola.open("wb") as f:
         for orden in (["comunidad.GeneradorEscenario"],
@@ -274,7 +277,7 @@ def lote(op):
 EXPERIMENTOS = {
     "E2": [dict(nombre="E2_sol_fuerte", clima="SOL_FUERTE"), dict(nombre="E2_nublado", clima="NUBLADO")],
     "E3": [dict(nombre=f"E3_estrategicos_{p:03d}", pct_a=p) for p in (0, 25, 50, 100)],
-    "E4": [dict(nombre=f"E4_viviendas_{n:03d}", n=n, limite=n) for n in (50, 100)],
+    "E4": [dict(nombre=f"E4_viviendas_{n:03d}", n=n, limite=n) for n in (12, 50, 100)],
 }
 
 
@@ -298,6 +301,7 @@ def main():
     p.add_argument("--clima", choices=("VARIABLE", "SOL_FUERTE", "NORMAL", "NUBLADO"))
     p.add_argument("--pct-a", type=int, help="Porcentaje de estrategicos; el resto son sinceros (C)")
     p.add_argument("--limite", type=int, help="Viviendas por ronda de subasta")
+    p.add_argument("--memoria", help="Memoria de Java, por ejemplo 6g. Con 100 viviendas o mas usa 5g")
     p.add_argument("--experimento", choices=tuple(EXPERIMENTOS),
                    help="E2 clima, E3 porcentaje de estrategicos o E4 tamano, un lote por variante")
     op = p.parse_args()

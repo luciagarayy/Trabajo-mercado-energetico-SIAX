@@ -113,14 +113,15 @@ hogar, su coste sin mercado y su ahorro real. Ahí la carga final se valora a lo
 añade `precio_medio_eur`, `gini_ahorro_real` y `viviendas_que_pierden`.
 
 `comparar.py` simula dos días por defecto. `--experimento` lanza E2 (clima), E3 (0, 25, 50 y 100 % de
-estratégicos) o E4 (50 y 100 viviendas), con un lote por variante. Opciones para los experimentos: `--dias`, `--clima`, `--limite`
+estratégicos) o E4 (12, 50 y 100 viviendas), con un lote por variante. Con 100
+viviendas Java necesita unos 5 GB de memoria libre. Opciones para los experimentos: `--dias`, `--clima`, `--limite`
 (viviendas por ronda) y `--pct-a` (porcentaje de estratégicos, el resto sinceros):
 
 ```bash
 python3 comparar.py 12 5 --semillas 1-20 --reintentos 1
 python3 comparar.py 12 5 --experimento E2 --semillas 1-20 --reintentos 1
 python3 comparar.py 12 5 --experimento E3 --semillas 1-20 --reintentos 1
-python3 comparar.py 50 5 --experimento E4 --semillas 1-3 --dias 1 --reintentos 1
+python3 comparar.py 12 5 --experimento E4 --semillas 1-3 --dias 1 --reintentos 1 --timeout 3600
 ```
 
 Al finalizar, el visor conserva el último estado recibido. Recarga la página para ver otra ejecución.
