@@ -277,7 +277,9 @@ def lote(op):
 EXPERIMENTOS = {
     "E2": [dict(nombre="E2_sol_fuerte", clima="SOL_FUERTE"), dict(nombre="E2_nublado", clima="NUBLADO")],
     "E3": [dict(nombre=f"E3_estrategicos_{p:03d}", pct_a=p) for p in (0, 25, 50, 100)],
-    "E4": [dict(nombre=f"E4_viviendas_{n:03d}", n=n, limite=n) for n in (12, 50, 100)],
+    # Con mas viviendas el primer periodo tarda mas. El plazo solo se agota si falta alguien.
+    "E4": [dict(nombre=f"E4_viviendas_{n:03d}", n=n, limite=n, admision_ms=a, trabajo_ms=3 * a)
+           for n, a in ((12, 10000), (50, 60000), (100, 180000))],
 }
 
 
