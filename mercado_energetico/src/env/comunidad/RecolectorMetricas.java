@@ -1,3 +1,21 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - RecolectorMetricas.java
+// [MET-1]  Inicializacion de estructuras, cabecera CSV, log en disco y web
+// [MET-2]  Registro inicial de vivienda, bateria y referencia sin mercado
+// [MET-3]  Apertura de intervalo, cobertura de admitidas y estado de baterias
+// [MET-4]  Registro de generacion g_i(t), demanda d_i(t) y balance b_i(t)
+// [MET-5]  Registro de balance comunitario B_com(t) y maximo casable teorico
+// [MET-6]  Registro de transaccion P2P y calculo de utilidades/margenes (ec. 4-6)
+// [MET-7]  Registro de rechazos (averias, fusible gG, E_max) con cobro 0
+// [MET-8]  Registro de liquidacion residual con la red externa en Fase 4
+// [MET-9]  Registro de mensajes ACL (conteo y chars), eventos y avisos de barrera
+// [MET-10] Cierre de intervalo: Gini acumulado, fila CSV de intervalo y tiempos
+// [MET-11] Cierre final: balance energetico, estado de ejecucion y resumen
+// [MET-12] Exportacion de CSV por intervalos y resumen comparativo (Cap. 6)
+// [MET-13] Calculo del Indice de Gini de margenes entre viviendas (Sec. 2.2)
+// [MET-14] Servidor HTTP opcional en localhost y generacion de JSON para visor
+// ============================================================================
+
 package comunidad;
 
 import cartago.Artifact;
@@ -137,7 +155,7 @@ public class RecolectorMetricas extends Artifact {
         return BigDecimal.ZERO.setScale(ConfigSimulacion.ESCALA_EUR, RoundingMode.HALF_UP);
     }
 
-    void init() {
+    void init() { // [MET-1]
         int n = ConfigSimulacion.NUM_VIVIENDAS;
         pausaMsActual = ConfigSimulacion.PAUSA_INTERVALO_MS;
 
@@ -192,7 +210,7 @@ public class RecolectorMetricas extends Artifact {
     // =========================================================================
 
     @OPERATION
-    public void registrarVivienda(int idVivienda, String perfil, int planta, int paneles,
+    public void registrarVivienda(int idVivienda, String perfil, int planta, int paneles, // [MET-2]
                                   boolean tieneBat, double capBatKwh, double socInicialKwh, int reservaNoche) {
         synchronized (lockWeb) {
             if (idVivienda >= 1 && idVivienda <= ConfigSimulacion.NUM_VIVIENDAS) {
@@ -232,7 +250,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void iniciarNuevoIntervaloVista(int intervalo, String clima, boolean solarAv, boolean permAv) {
+    public void iniciarNuevoIntervaloVista(int intervalo, String clima, boolean solarAv, boolean permAv) { // [MET-3]
         synchronized (lockWeb) {
             intervaloVista = intervalo;
             faseVista = "INICIO";
@@ -308,7 +326,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void registrarEnergiaIntervalo(int idVivienda, double genKwh, double demKwh, double balKwh) {
+    public void registrarEnergiaIntervalo(int idVivienda, double genKwh, double demKwh, double balKwh) { // [MET-4]
         BigDecimal genBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(genKwh));
         BigDecimal demBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(demKwh));
         double bal = ConfigSimulacion.redondearKwh(balKwh);
@@ -334,7 +352,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void registrarCasableMaximo(double maxCasableKwh, double bComKwh) {
+    public void registrarCasableMaximo(double maxCasableKwh, double bComKwh) { // [MET-5]
         BigDecimal maxBD = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(maxCasableKwh));
         double bCom = ConfigSimulacion.redondearKwh(bComKwh);
         synchronized (lockWeb) {
@@ -349,7 +367,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void registrarTransaccion(int idVendedor, int idComprador, double qKwh, double precioEur) {
+    public void registrarTransaccion(int idVendedor, int idComprador, double qKwh, double precioEur) { // [MET-6]
         double q = ConfigSimulacion.redondearKwh(qKwh);
         double p = ConfigSimulacion.redondearEur(precioEur);
 
@@ -403,7 +421,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void registrarRechazo(int idVendedor, int idComprador, double qKwh, String motivo) {
+    public void registrarRechazo(int idVendedor, int idComprador, double qKwh, String motivo) { // [MET-7]
         synchronized (lockWeb) {
             totalRechazos++;
             rechazosIntervalo++;
@@ -424,7 +442,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void registrarLiquidacionRed(int idVivienda, double saldoKwh, double importeEur) {
+    public void registrarLiquidacionRed(int idVivienda, double saldoKwh, double importeEur) { // [MET-8]
         BigDecimal impBD = ConfigSimulacion.redondearEurBD(BigDecimal.valueOf(importeEur));
         synchronized (lockWeb) {
             if (webActiva) {
@@ -519,7 +537,7 @@ public class RecolectorMetricas extends Artifact {
 
     /** Contabiliza mensajes ACL midiendo caracteres del contenido serializado (.term2string). */
     @OPERATION
-    public void registrarMensajeACL(int charsContenido) {
+    public void registrarMensajeACL(int charsContenido) { // [MET-9]
         synchronized (lockWeb) {
             totalMensajesACL++;
             if (charsContenido > 0) {
@@ -559,7 +577,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void cerrarIntervalo(int intervalo, int duracionMs) {
+    public void cerrarIntervalo(int intervalo, int duracionMs) { // [MET-10]
         double gini;
         synchronized (lockWeb) {
             gini = calcularGiniSinLock();
@@ -628,7 +646,7 @@ public class RecolectorMetricas extends Artifact {
     }
 
     @OPERATION
-    public void finalizarYExportar(double compradaRedKwh, double vertidaRedKwh,
+    public void finalizarYExportar(double compradaRedKwh, double vertidaRedKwh, // [MET-11]
                                    double cargaInicialBatKwh, double cargaFinalBatKwh, double perdidasCargaKwh) {
         double gini;
         double eficienciaPct;
@@ -859,7 +877,7 @@ public class RecolectorMetricas extends Artifact {
         }
     }
 
-    private void exportarCsvIntervalos() {
+    private void exportarCsvIntervalos() { // [MET-12]
         File archivo = new File(ConfigSimulacion.RUTA_CSV_INTERVALOS);
         if (archivo.getParentFile() != null) {
             archivo.getParentFile().mkdirs();
@@ -895,7 +913,7 @@ public class RecolectorMetricas extends Artifact {
             + "factor_demanda,desfase_max_intervalos,viviendas_por_planta,intervalos_previstos,solar_kwh,consumo_kwh,"
             + "coste_neto_eur,compra_referencia_kwh,vertido_referencia_kwh,coste_referencia_eur,ahorro_vs_sin_mercado_eur,"
             + "carga_referencia_kwh,delta_carga_final_kwh,timeouts_bilaterales,timeout_bilateral_ms,cnp_deadline_ms,politica_reserva,ahorro_con_carga_a_tarifa_eur,"
-            + "plan_b_comprador,usos_plan_b";
+            + "plan_b_comprador,plan_b_vendedor,usos_plan_b";
 
     /**
      * Si el resumen existente es de una version con otras columnas, lo renombra (sin borrarlo)
@@ -1001,7 +1019,7 @@ public class RecolectorMetricas extends Artifact {
             if ("COMPLETA".equals(estadoEjecucion)) {
                 pw.print(ahorroConCarga(netoEur, cargaFinKwh).toPlainString());
             }
-            pw.println("," + ConfigSimulacion.PLAN_B_COMPRADOR + "," + usosPlanB);
+            pw.println("," + ConfigSimulacion.PLAN_B_COMPRADOR + "," + ConfigSimulacion.PLAN_B_VENDEDOR + "," + usosPlanB);
             if (pw.checkError()) throw new IOException("Escritura incompleta de " + comp);
             log("[METRICAS] Fila anadida a: " + comp.getPath());
         } catch (IOException e) {
@@ -1010,7 +1028,7 @@ public class RecolectorMetricas extends Artifact {
         }
     }
 
-    private double calcularGiniSinLock() {
+    private double calcularGiniSinLock() { // [MET-13]
         int n = ConfigSimulacion.NUM_VIVIENDAS;
         double[] valores = new double[n];
         double suma = 0.0;
@@ -1034,7 +1052,7 @@ public class RecolectorMetricas extends Artifact {
     // SERVIDOR HTTP OPCIONAL EN LOCALHOST PARA visor.html (SIN LIBRERIAS EXTRA)
     // =========================================================================
 
-    private void iniciarServidorWebOpcional() {
+    private void iniciarServidorWebOpcional() { // [MET-14]
         if (!ConfigSimulacion.MOSTRAR_WEB) {
             return;
         }

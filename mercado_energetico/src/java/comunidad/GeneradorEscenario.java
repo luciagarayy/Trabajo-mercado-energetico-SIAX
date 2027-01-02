@@ -1,3 +1,13 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - GeneradorEscenario.java
+// [GEN-1] Semillas deterministas y reparto de baterias heterogeneas (5/10/15 kWh)
+// [GEN-2] Instanciacion condicional del agente subastador solo en subasta doble
+// [GEN-3] Generacion de valoraciones privadas, ambicion, paneles y planta
+// [GEN-4] Lista de afinidades para Perfil D y asignacion de rol Moise en .jcm
+// [GEN-5] Declaracion de los 8 artefactos CArtAgO y organizacion Moise (Fig. 1)
+// [GEN-6] Reparto exacto de perfiles A/B/C/D por mayores restos (Hamilton)
+// ============================================================================
+
 package comunidad;
 
 import java.io.FileOutputStream;
@@ -13,7 +23,7 @@ import java.util.Random;
  */
 public class GeneradorEscenario {
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws Exception { // [GEN-1]
         int n = ConfigSimulacion.NUM_VIVIENDAS;
 
         Random rng = new Random(ConfigSimulacion.SEMILLA_ALEATORIA);
@@ -65,7 +75,7 @@ public class GeneradorEscenario {
         out.println("        roles: gestor in comunidad_grp");
         out.println("    }");
 
-        if (ConfigSimulacion.esModoSubasta()) {
+        if (ConfigSimulacion.esModoSubasta()) { // [GEN-2]
             out.println("    agent subastador : subastador.asl {");
             out.println("        join: entorno_comunidad");
             out.println("        roles: subastador in comunidad_grp");
@@ -77,7 +87,7 @@ public class GeneradorEscenario {
         double pMax = ConfigSimulacion.PRECIO_RED_COMPRA_EUR;
         int contadorAfinidades = 0;
 
-        for (int i = 1; i <= n; i++) {
+        for (int i = 1; i <= n; i++) { // [GEN-3]
             String letra = perfiles[i];
             String rolMoise = "perfil_" + letra.toLowerCase();
 
@@ -116,7 +126,7 @@ public class GeneradorEscenario {
             out.print(", ambicion(" + ambicion + ")");
 
             // Perfil D: afinidad por misma planta (en reglas), adyacentes (+/-1) y 2 vecinos extra
-            if ("D".equals(letra) && n >= 3) {
+            if ("D".equals(letra) && n >= 3) { // [GEN-4]
                 int extra1 = ((i + 2 + contadorAfinidades) % n) + 1;
                 int extra2 = ((i + 4 + contadorAfinidades) % n) + 1;
                 contadorAfinidades++;
@@ -134,7 +144,7 @@ public class GeneradorEscenario {
         }
 
         out.println();
-        out.println("    // LOS 8 ARTEFACTOS CArtAgO DE LA ARQUITECTURA");
+        out.println("    // LOS 8 ARTEFACTOS CArtAgO DE LA ARQUITECTURA"); // [GEN-5]
         out.println("    workspace entorno_comunidad {");
         out.println("        artifact reloj               : comunidad.Reloj()");
         out.println("        artifact perfiles_energeticos: comunidad.PerfilesEnergeticos()");
@@ -168,7 +178,7 @@ public class GeneradorEscenario {
                 + ", min_kwh=" + ConfigSimulacion.formatearKwh(ConfigSimulacion.MINIMO_INTERCAMBIO_KWH));
     }
 
-    private static String[] asignarPerfiles(int n, Random rng) {
+    private static String[] asignarPerfiles(int n, Random rng) { // [GEN-6]
         // Mayores restos (Hamilton). En empate se respeta el orden A, B, C, D.
         int[] pesos = { ConfigSimulacion.PCT_PERFIL_A, ConfigSimulacion.PCT_PERFIL_B,
                 ConfigSimulacion.PCT_PERFIL_C, ConfigSimulacion.PCT_PERFIL_D };

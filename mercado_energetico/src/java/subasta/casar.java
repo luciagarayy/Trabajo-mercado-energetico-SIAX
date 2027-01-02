@@ -1,3 +1,13 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - casar.java
+// [CAS-1] Entrada de accion interna subasta.casar (logica dentro del subastador)
+// [CAS-2] Ordenacion de compras (desc.) y ventas (asc.) con desempate por ID
+// [CAS-3] Cruce de ordenes compatibles (p_compra >= p_venta) y precio discriminatorio
+// [CAS-4] Regla de precio uniforme: punto medio del ultimo cruce compatible
+// [CAS-5] Construccion de lista Jason acuerdo(IdV, IdC, Q, P) y unificacion
+// [CAS-6] Filtrado de ordenes por minimo_intercambio_kwh y precision decimal
+// ============================================================================
+
 package subasta;
 
 import comunidad.ConfigSimulacion;
@@ -53,7 +63,7 @@ public class casar extends DefaultInternalAction {
     }
 
     @Override
-    public Object execute(TransitionSystem ts, Unifier un, Term[] args) throws Exception {
+    public Object execute(TransitionSystem ts, Unifier un, Term[] args) throws Exception { // [CAS-1]
         String modalidad = ((StringTerm) args[0]).getString();
         double minKwh = Math.max(0.0001, ConfigSimulacion.redondearKwh(((NumberTerm) args[1]).solve()));
 
@@ -61,7 +71,7 @@ public class casar extends DefaultInternalAction {
         List<Orden> ventas = construirLista((ListTerm) args[5], (ListTerm) args[6], (ListTerm) args[7], minKwh);
 
         // Compras: mayor a menor precio (desempate determinista por ID menor)
-        Collections.sort(compras, new Comparator<Orden>() {
+        Collections.sort(compras, new Comparator<Orden>() { // [CAS-2]
             @Override
             public int compare(Orden a, Orden b) {
                 int cmpPrecio = Double.compare(b.precioEur, a.precioEur);
@@ -90,7 +100,7 @@ public class casar extends DefaultInternalAction {
         double ultimoCompra = 0.0;
         double ultimoVenta = 0.0;
 
-        while (i < compras.size() && j < ventas.size()) {
+        while (i < compras.size() && j < ventas.size()) { // [CAS-3]
             Orden c = compras.get(i);
             Orden v = ventas.get(j);
 
@@ -131,14 +141,14 @@ public class casar extends DefaultInternalAction {
         }
 
         // En subasta uniforme: precio unico igual al punto medio del ultimo cruce
-        if ("SUBASTA_UNIFORME".equalsIgnoreCase(modalidad) && !acuerdos.isEmpty()) {
+        if ("SUBASTA_UNIFORME".equalsIgnoreCase(modalidad) && !acuerdos.isEmpty()) { // [CAS-4]
             double precioUniforme = ConfigSimulacion.puntoMedioEur(ultimoCompra, ultimoVenta);
             for (int k = 0; k < acuerdos.size(); k++) {
                 acuerdos.get(k).precioEur = precioUniforme;
             }
         }
 
-        ListTerm salida = new ListTermImpl();
+        ListTerm salida = new ListTermImpl(); // [CAS-5]
         for (int k = 0; k < acuerdos.size(); k++) {
             Acuerdo a = acuerdos.get(k);
             Term t = ASSyntax.createStructure(
@@ -153,7 +163,7 @@ public class casar extends DefaultInternalAction {
         return un.unifies(args[8], salida);
     }
 
-    private List<Orden> construirLista(ListTerm ids, ListTerm cants, ListTerm precios, double minKwh) throws Exception {
+    private List<Orden> construirLista(ListTerm ids, ListTerm cants, ListTerm precios, double minKwh) throws Exception { // [CAS-6]
         List<Orden> lista = new ArrayList<Orden>();
         int n = ids.size();
         for (int i = 0; i < n; i++) {

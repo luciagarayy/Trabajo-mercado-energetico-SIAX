@@ -1,3 +1,12 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - RedYPrecios.java
+// [RED-1] Inicializacion de tarifas fijas de red externa (ec. 2)
+// [RED-2] Consulta de precios de referencia por los agentes
+// [RED-3] Validacion de norma de banda de precios internos (restriccion 3)
+// [RED-4] Liquidacion residual unica por vivienda y periodo en Fase 4 (G4)
+// [RED-5] Consulta de totales acumulados de compra y vertido a la red
+// ============================================================================
+
 package comunidad;
 
 import cartago.Artifact;
@@ -22,7 +31,7 @@ public class RedYPrecios extends Artifact {
     // Viviendas ya liquidadas ("periodo_vivienda"): impide cobrar dos veces el mismo periodo
     private final Map<String, Double> liquidaciones = new HashMap<>();
 
-    void init() {
+    void init() { // [RED-1]
         precioVentaEur = ConfigSimulacion.PRECIO_RED_VENTA_EUR;
         precioCompraEur = ConfigSimulacion.PRECIO_RED_COMPRA_EUR;
         defineObsProperty("precio_red_venta_eur", precioVentaEur);
@@ -30,13 +39,13 @@ public class RedYPrecios extends Artifact {
     }
 
     @OPERATION
-    public void obtenerPrecios(OpFeedbackParam<Double> pVentaOut, OpFeedbackParam<Double> pCompraOut) {
+    public void obtenerPrecios(OpFeedbackParam<Double> pVentaOut, OpFeedbackParam<Double> pCompraOut) { // [RED-2]
         pVentaOut.set(precioVentaEur);
         pCompraOut.set(precioCompraEur);
     }
 
     @OPERATION
-    public void validarPrecioNorma(double precioEur, OpFeedbackParam<Boolean> okOut) {
+    public void validarPrecioNorma(double precioEur, OpFeedbackParam<Boolean> okOut) { // [RED-3]
         boolean valido = (precioEur >= precioVentaEur - ConfigSimulacion.EPS_EUR)
                 && (precioEur <= precioCompraEur + ConfigSimulacion.EPS_EUR);
         okOut.set(valido);
@@ -48,7 +57,7 @@ public class RedYPrecios extends Artifact {
      * Solo puede liquidar el gestor, y una unica vez por vivienda y periodo (okOut=false si no).
      */
     @OPERATION
-    public void liquidarResidual(int intervalo, int idVivienda, double saldoResidualKwh,
+    public void liquidarResidual(int intervalo, int idVivienda, double saldoResidualKwh, // [RED-4]
                                  OpFeedbackParam<Double> importeEurOut, OpFeedbackParam<Boolean> okOut) {
         okOut.set(false);
         importeEurOut.set(0.0);
@@ -79,7 +88,7 @@ public class RedYPrecios extends Artifact {
     }
 
     @OPERATION
-    public void obtenerTotalesRed(OpFeedbackParam<Double> compradaKwhOut, OpFeedbackParam<Double> vertidaKwhOut) {
+    public void obtenerTotalesRed(OpFeedbackParam<Double> compradaKwhOut, OpFeedbackParam<Double> vertidaKwhOut) { // [RED-5]
         compradaKwhOut.set(ConfigSimulacion.redondearKwhBD(energiaCompradaRedKwh).doubleValue());
         vertidaKwhOut.set(ConfigSimulacion.redondearKwhBD(energiaVertidaRedKwh).doubleValue());
     }

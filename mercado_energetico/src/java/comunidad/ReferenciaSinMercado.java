@@ -1,3 +1,11 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - ReferenciaSinMercado.java
+// [REF-1] Alta de bateria y carga inicial en el contrafactual sin mercado
+// [REF-2] Simulacion de periodo sin P2P: carga (eta=0.9), descarga y red (Sec. 4.1)
+// [REF-3] Consulta de totales de referencia (compra, vertido, coste y carga final)
+// [REF-4] Comprobacion de coincidencia exacta con la ejecucion SIN_MERCADO
+// ============================================================================
+
 package comunidad;
 
 import java.math.BigDecimal;
@@ -21,12 +29,12 @@ final class ReferenciaSinMercado {
         Arrays.fill(soc, BigDecimal.ZERO);
     }
 
-    void alta(int id, double cap, double inicial) {
+    void alta(int id, double cap, double inicial) { // [REF-1]
         capacidad[id] = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(cap));
         soc[id] = ConfigSimulacion.redondearKwhBD(BigDecimal.valueOf(inicial));
     }
 
-    void paso(int id, BigDecimal saldo) {
+    void paso(int id, BigDecimal saldo) { // [REF-2]
         if (saldo.signum() > 0) {
             var carga = Bateria.simularCarga(capacidad[id], soc[id], saldo);
             soc[id] = soc[id].add(carga.guardado());
@@ -42,12 +50,12 @@ final class ReferenciaSinMercado {
         }
     }
 
-    BigDecimal compra() { return compras; }
+    BigDecimal compra() { return compras; } // [REF-3]
     BigDecimal vertido() { return vertidos; }
     BigDecimal coste() { return coste; }
     BigDecimal carga() { return Arrays.stream(soc).reduce(BigDecimal.ZERO, BigDecimal::add); }
 
-    boolean coincide(BigDecimal compra, BigDecimal vertido, BigDecimal carga, BigDecimal factura) {
+    boolean coincide(BigDecimal compra, BigDecimal vertido, BigDecimal carga, BigDecimal factura) { // [REF-4]
         return compras.compareTo(compra) == 0 && vertidos.compareTo(vertido) == 0
                 && carga().compareTo(carga) == 0 && coste.compareTo(factura) == 0;
     }

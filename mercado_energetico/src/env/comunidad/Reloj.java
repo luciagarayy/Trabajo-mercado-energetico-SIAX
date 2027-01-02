@@ -1,3 +1,17 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - Reloj.java
+// [REL-1]  Propiedades observables del ciclo (intervalo, ofertas, paso_gestor)
+// [REL-2]  Confirmacion de alta de viviendas y subastador (recuperacion de aviso)
+// [REL-3]  Apertura del periodo t y ventana de admision (Sec. 4.4.6)
+// [REL-4]  Admision escalonada y deduplicada en A(t) por par (t, i) (Tabla 8)
+// [REL-5]  Vencimiento de plazos de admision y trabajo (vencerPlazo)
+// [REL-6]  Registro de publicaciones y disparo de ofertas para CNP/Bilateral
+// [REL-7]  Coordinacion de turnos en negociacion directa (tomar/finNegociacion)
+// [REL-8]  Evaluacion de transiciones: catalogo completo, rondas y LIQUIDAR
+// [REL-9]  Lectura de configuracion para agentes (general, tiempos, Plan B, averias)
+// [REL-10] Disparo y reparacion de la prueba de control de averia en bateria (4.5)
+// ============================================================================
+
 package comunidad;
 
 import cartago.Artifact;
@@ -39,7 +53,7 @@ public class Reloj extends Artifact {
         return id >= 1 && id <= ConfigSimulacion.NUM_VIVIENDAS && ("vivienda_" + id).equals(getOpUserName());
     }
 
-    void init() {
+    void init() { // [REL-1]
         defineObsProperty("intervalo", -1);
         defineObsProperty("ofertas", -1, 0);
         defineObsProperty("paso_gestor", -1, "ESPERA", 0);
@@ -59,7 +73,7 @@ public class Reloj extends Artifact {
 
     // Si la apertura ya se publico durante el alta, la vivienda recupera el aviso.
     @OPERATION
-    public void confirmarListo(int id, OpFeedbackParam<Integer> periodo) {
+    public void confirmarListo(int id, OpFeedbackParam<Integer> periodo) { // [REL-2]
         if (titular(id)) altas.add(id);
         periodo.set(titular(id) && activo && admision ? intervaloActual : -1);
     }
@@ -73,7 +87,7 @@ public class Reloj extends Artifact {
     }
 
     @OPERATION
-    public void abrirPeriodo(int t) {
+    public void abrirPeriodo(int t) { // [REL-3]
         if (!gestor() || activo || t != intervaloActual + 1 || t >= ConfigSimulacion.TOTAL_INTERVALOS) {
             failed("apertura no autorizada o fuera de secuencia");
             return;
@@ -92,7 +106,7 @@ public class Reloj extends Artifact {
     }
 
     @OPERATION
-    public void intentarEntrada(int t, int id, OpFeedbackParam<Boolean> aceptada) {
+    public void intentarEntrada(int t, int id, OpFeedbackParam<Boolean> aceptada) { // [REL-4]
         aceptada.set(false);
         if (!activo || !admision || t != intervaloActual || !titular(id) || !altas.contains(id)) return;
         if (tiempoMs() >= ConfigSimulacion.ADMISION_MS) {
@@ -106,7 +120,7 @@ public class Reloj extends Artifact {
 
     // Avisos unicos del gestor. Un aviso atrasado nunca cierra otro periodo.
     @OPERATION
-    public void vencerPlazo(int t, boolean trabajo) {
+    public void vencerPlazo(int t, boolean trabajo) { // [REL-5]
         if (!gestor() || !activo || t != intervaloActual) return;
         if (trabajo) finalizarPorPlazo();
         else {
@@ -116,7 +130,7 @@ public class Reloj extends Artifact {
     }
 
     @OPERATION
-    public void terminarPublicacion(int t, int id, boolean compra, boolean vende) {
+    public void terminarPublicacion(int t, int id, boolean compra, boolean vende) { // [REL-6]
         if (!activo || t != intervaloActual || !titular(id) || !admitidas.contains(id)
                 || (compra && vende) || !publicadas.add(id)) return;
         if (compra) compradoras.add(id);
@@ -133,7 +147,7 @@ public class Reloj extends Artifact {
 
     // Primera consulta al aparecer una oferta. Otra al cerrar si hay vendedores nuevos.
     @OPERATION
-    public void tomarNegociacion(int t, int id, OpFeedbackParam<Boolean> ejecutar) {
+    public void tomarNegociacion(int t, int id, OpFeedbackParam<Boolean> ejecutar) { // [REL-7]
         boolean procede = directa() && activo && t == intervaloActual && titular(id)
                 && compradoras.contains(id) && vendedores > vendedoresVistos.getOrDefault(id, 0)
                 && (catalogoCompleto || !vendedoresVistos.containsKey(id)) && ocupadas.add(id);
@@ -157,7 +171,7 @@ public class Reloj extends Artifact {
         evaluar();
     }
 
-    private void evaluar() {
+    private void evaluar() { // [REL-8]
         if (!activo) return;
         if (tiempoMs() >= ConfigSimulacion.TRABAJO_MS) {
             finalizarPorPlazo();
@@ -218,7 +232,7 @@ public class Reloj extends Artifact {
     // --- Lectura de configuracion para los agentes ---
 
     @OPERATION
-    public void obtenerConfigGeneral(
+    public void obtenerConfigGeneral( // [REL-9]
             OpFeedbackParam<Integer> totalTOut,
             OpFeedbackParam<String> mecOut,
             OpFeedbackParam<Integer> numVivOut,
@@ -247,6 +261,12 @@ public class Reloj extends Artifact {
         bilMaxParejasOut.set(ConfigSimulacion.BILATERAL_MAX_PAREJAS);
         bilPasoEurOut.set(ConfigSimulacion.BILATERAL_PASO_EUR);
         bilTimeoutOut.set(ConfigSimulacion.BILATERAL_TIMEOUT_MS);
+    }
+
+    /** Plan B del vendedor en BILATERAL (ver plan_b_vendedor en escenario.properties). */
+    @OPERATION
+    public void obtenerConfigPlanBVendedor(OpFeedbackParam<Boolean> activoOut) {
+        activoOut.set(ConfigSimulacion.PLAN_B_VENDEDOR);
     }
 
     /** Plan B del comprador en CNP y BILATERAL (ver plan_b_comprador en escenario.properties). */
@@ -293,7 +313,7 @@ public class Reloj extends Artifact {
      * Solo devuelve true una vez; el agente sera quien llame a Bateria.inyectarAveria.
      */
     @OPERATION
-    public void comprobarAveriaControl(int intervalo, int idVendedor, double deBateriaKwh,
+    public void comprobarAveriaControl(int intervalo, int idVendedor, double deBateriaKwh, // [REL-10]
                                        OpFeedbackParam<Boolean> dispararOut) {
         if (intervalo == intervaloActual && idVendedor >= 1 && idVendedor <= ConfigSimulacion.NUM_VIVIENDAS
                 && Double.isFinite(deBateriaKwh) && ConfigSimulacion.ACTIVAR_AVERIA_BATERIA_ENTREGA

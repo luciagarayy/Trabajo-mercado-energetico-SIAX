@@ -1,10 +1,17 @@
 // ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - perfiles.asl
+// [PER-1] Oferta de compra por perfil (A, B, C, D) acotada a banda de red (ec. 3)
+// [PER-2] Oferta de venta por perfil (A, B, C, D) acotada a banda de red (ec. 3)
+// [PER-3] Niveles de afinidad vecinal del Perfil D (misma planta / lista / adyacente)
+// ============================================================================
+
+// ============================================================================
 // MODULO: perfiles.asl (Version 6)
 // Precios ofertados en EUR/kWh (5 dec.) y afinidad por niveles (Perfil D).
 // ============================================================================
 
 // Precio ofertado de COMPRA (maximo que ofrece pagar en CNP y subasta)
-+!calcular_oferta_compra(PVentaRed, PCompraRed, POut)
++!calcular_oferta_compra(PVentaRed, PCompraRed, POut) // [PER-1]
     :   perfil(Perfil) & val_compra(VComp) & ambicion(Amb)
     <-  if (Perfil == "A") {
             // Estrategico: baja su oferta hacia PVentaRed para rascar mas beneficio
@@ -39,7 +46,7 @@
         POut = math.round(PClamped * 100000) / 100000.
 
 // Precio ofertado de VENTA (minimo que pide cobrar en CNP y subasta)
-+!calcular_oferta_venta(PVentaRed, PCompraRed, POut)
++!calcular_oferta_venta(PVentaRed, PCompraRed, POut) // [PER-2]
     :   perfil(Perfil) & val_venta(VVent) & ambicion(Amb)
     <-  if (Perfil == "A") {
             // Estrategico: sube lo que pide hacia PCompraRed
@@ -77,7 +84,7 @@
 //   2 = misma planta o vecino en lista afinidad/1
 //   1 = planta adyacente (arriba o abajo)
 //   0 = resto del edificio (y todos los demas perfiles)
-+!nivel_afinidad(IdVecino, Nivel)
++!nivel_afinidad(IdVecino, Nivel) // [PER-3]
     :   perfil("D") & planta(MiPlanta) & viv_por_planta(VPP)
     <-  PlantaVec = ((IdVecino - 1) div VPP) + 1;
         DiffPlanta = PlantaVec - MiPlanta;

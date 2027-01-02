@@ -1,3 +1,15 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - DispositivoConexionInterna.java
+// [PERM-1] Inicializacion y reinicio por periodo del permutador central
+// [PERM-2] Inyeccion de averia y reparacion del permutador (Sec. 4.5)
+// [PERM-3] Validacion de reserva autorizada, averia e idempotencia (Tabla 8)
+// [PERM-4] Limite comun E_max del periodo (ec. 10) con entrega parcial (Tabla 7)
+// [PERM-5] Protecciones individuales por fusible gG (Sec. 4.5)
+// [PERM-6] Registro efectivo del flujo y contadores bidireccionales
+// [PERM-7] Reversion de transferencia provisional ante fallo en bateria (Sec. 4.4.6)
+// [PERM-8] Consulta de contadores bidireccionales acumulados por vivienda
+// ============================================================================
+
 package comunidad;
 
 import cartago.Artifact;
@@ -31,7 +43,7 @@ public class DispositivoConexionInterna extends Artifact {
     // Idempotencia: evita ejecutar dos veces el mismo acuerdo
     private final Set<String> entregasEjecutadas = new HashSet<String>();
 
-    void init() {
+    void init() { // [PERM-1]
         defineObsProperty("estado_permutador", "ACTIVO");
         defineObsProperty("flujo_actual_kwh", 0.0);
         defineObsProperty("limite_emax_kwh", ConfigSimulacion.E_MAX_INTERVALO_KWH);
@@ -46,7 +58,7 @@ public class DispositivoConexionInterna extends Artifact {
     }
 
     @OPERATION
-    public void inyectarAveria() {
+    public void inyectarAveria() { // [PERM-2]
         averiado = true;
         updateObsProperty("estado_permutador", "AVERIADO");
     }
@@ -65,7 +77,7 @@ public class DispositivoConexionInterna extends Artifact {
      * para esas viviendas y esa cantidad.
      */
     @OPERATION
-    public void ejecutarTransferencia(
+    public void ejecutarTransferencia( // [PERM-3]
             String idAcuerdo,
             int idVendedor,
             int idComprador,
@@ -117,7 +129,7 @@ public class DispositivoConexionInterna extends Artifact {
         }
 
         // Limite global del permutador E_max (con entrega parcial al tope)
-        double espacioPerm = ConfigSimulacion.redondearKwh(
+        double espacioPerm = ConfigSimulacion.redondearKwh( // [PERM-4]
                 BigDecimal.valueOf(ConfigSimulacion.E_MAX_INTERVALO_KWH)
                         .subtract(BigDecimal.valueOf(flujoActualKwh)).doubleValue());
         if (espacioPerm <= ConfigSimulacion.EPS_KWH) {
@@ -139,7 +151,7 @@ public class DispositivoConexionInterna extends Artifact {
         String motivo = (qEfectiva + ConfigSimulacion.EPS_KWH < qSol) ? "OK_PARCIAL_EMAX" : "OK";
 
         // Proteccion por fusible individual gG en vendedor y comprador
-        double flujoV = flujoIntervaloPorViv.getOrDefault(idVendedor, 0.0);
+        double flujoV = flujoIntervaloPorViv.getOrDefault(idVendedor, 0.0); // [PERM-5]
         double flujoC = flujoIntervaloPorViv.getOrDefault(idComprador, 0.0);
         double limGG = ConfigSimulacion.LIMITE_FUSIBLE_GG_KWH;
 
@@ -159,7 +171,7 @@ public class DispositivoConexionInterna extends Artifact {
         }
 
         // Registrar transferencia
-        entregasEjecutadas.add(idAcuerdo);
+        entregasEjecutadas.add(idAcuerdo); // [PERM-6]
         BigDecimal qBD = BigDecimal.valueOf(qEfectiva);
 
         flujoActualKwh = ConfigSimulacion.redondearKwhBD(
@@ -186,7 +198,7 @@ public class DispositivoConexionInterna extends Artifact {
      * Revierte una transferencia si el debito posterior en bateria falla por averia.
      */
     @OPERATION
-    public void revertirTransferencia(String idAcuerdo, int idVendedor, int idComprador, double qKwh,
+    public void revertirTransferencia(String idAcuerdo, int idVendedor, int idComprador, double qKwh, // [PERM-7]
                                       OpFeedbackParam<Double> flujoTotalOut) {
         double q = ConfigSimulacion.redondearKwh(qKwh);
         if (q > ConfigSimulacion.EPS_KWH && entregasEjecutadas.contains(idAcuerdo)) {
@@ -209,7 +221,7 @@ public class DispositivoConexionInterna extends Artifact {
     }
 
     @OPERATION
-    public void obtenerContadoresVivienda(int idVivienda, OpFeedbackParam<Double> entranteOut,
+    public void obtenerContadoresVivienda(int idVivienda, OpFeedbackParam<Double> entranteOut, // [PERM-8]
                                           OpFeedbackParam<Double> salienteOut) {
         entranteOut.set(entranteTotalKwh.getOrDefault(idVivienda, 0.0));
         salienteOut.set(salienteTotalKwh.getOrDefault(idVivienda, 0.0));

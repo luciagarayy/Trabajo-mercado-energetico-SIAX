@@ -1,9 +1,23 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - gestor_comunidad.asl
+// [GES-1]  Inicio del gestor: conexion a los 8 artefactos y misiones Moise
+// [GES-2]  Apertura de periodo de 15 min: clima, solar, reserva y plazos
+// [GES-3]  Ventana y disparo de corte de ronda de subasta doble al subastador
+// [GES-4]  Cierre de ronda tras casacion_terminada del subastador
+// [GES-5]  Verificacion de cierre limpio del periodo antes de liquidar (Tabla 8)
+// [GES-6]  Consolidacion: B_com (ec. 7), acreditacion Moise G1..G4 y cierre
+// [GES-7]  Liquidacion residual unica por vivienda admitida con RedYPrecios
+// [GES-8]  Invalidacion de simulacion incompleta (Tabla 8)
+// [GES-9]  Exportacion final de resultados/baterias y parada limpia del MAS
+// [GES-10] Gestion de averias programadas (solar/permutador) y reparacion control
+// ============================================================================
+
 // Coordinacion por eventos. Las viviendas publican en cuanto completan su gestion.
 { include("inc/comun.asl") }
 
 !iniciar_gestor.
 
-+!iniciar_gestor
++!iniciar_gestor // [GES-1]
     <-  !obtener_wsp_entorno(WspId);
 
         lookupArtifact("reloj", ArtReloj)[wid(WspId)];
@@ -55,7 +69,7 @@
 +!ejecutar_simulacion(T) : total_intervalos(Total) & T >= Total
     <-  !exportar.
 
-+!ejecutar_simulacion(T)
++!ejecutar_simulacion(T) // [GES-2]
     :   total_intervalos(Total) & T < Total & plazos(Adm, Trab, _) &
         art_reloj(R) & art_mercado(M) & art_perm(P) & art_perfiles(F) &
         art_metricas(A) & art_solar(S) & art_bat(Bat) & mi_esquema(E)
@@ -88,7 +102,7 @@
     <-  if (Ms > 0) { .wait(Ms); };
         !corte(T, Ronda).
 
-+!corte(T, Ronda)
++!corte(T, Ronda) // [GES-3]
     :   periodo_activo(T) & art_mercado(M) & art_reloj(R) & art_metricas(A) & mecanismo_activo(Mec)
     <-  prepararCorte(T, Ronda, Hay, Pendientes, K)[artifact_id(M)];
         .concat("[CORTE] t=", T + 1, " ronda=", Ronda, " plazas=", K,
@@ -104,7 +118,7 @@
         }.
 +!corte(_T, _Ronda).
 
-+casacion_terminada(T, Ronda, Ok)[source(subastador)]
++casacion_terminada(T, Ronda, Ok)[source(subastador)] // [GES-4]
     :   periodo_activo(T) & casando(T, Ronda) & art_mercado(M) & art_reloj(R) & art_metricas(A)
     <-  -casacion_terminada(T, Ronda, Ok)[source(subastador)];
         -casando(T, Ronda);
@@ -113,7 +127,7 @@
         registrarDetalleLog(Msg)[artifact_id(A)];
         finRonda(T, Ronda, Cola)[artifact_id(R)].
 
-+paso_gestor(T, Estado, Rondas)
++paso_gestor(T, Estado, Rondas) // [GES-5]
     :   periodo_activo(T) & Estado \== "RONDA" & art_reloj(R) & art_mercado(M)
     <-  -periodo_activo(T);
         obtenerAdmitidas(T, Ids)[artifact_id(R)];
@@ -128,7 +142,7 @@
             !invalidar(T, Estado);
         }.
 
-+!consolidar(T, Ids, Rondas)
++!consolidar(T, Ids, Rondas) // [GES-6]
     :   art_mercado(M) & art_reloj(R) & art_metricas(A) & num_viviendas(N) & mi_esquema(E)
     <-  .length(Ids, K);
         .concat("[CIERRE] t=", T + 1, " admitidas=", K, "/", N, " ids=", Ids, " cortes=", Rondas, Msg);
@@ -158,7 +172,7 @@
         !!ejecutar_simulacion(T + 1).
 
 +!liquidar(_T, []).
-+!liquidar(T, [Id | Resto])
++!liquidar(T, [Id | Resto]) // [GES-7]
     :   art_mercado(M) & art_red(Red) & art_metricas(A)
     <-  obtenerSaldoResidual(T, Id, Saldo)[artifact_id(M)];
         liquidarResidual(T, Id, Saldo, Importe, Ok)[artifact_id(Red)];
@@ -170,13 +184,13 @@
 -!consolidar(T, _, _) <- !invalidar(T, "ERROR_DE_CIERRE").
 -!ejecutar_simulacion(T) <- !invalidar(T, "ERROR_DE_APERTURA").
 
-+!invalidar(T, Motivo) : art_metricas(A)
++!invalidar(T, Motivo) : art_metricas(A) // [GES-8]
     <-  .concat("[INCOMPLETA] t=", T + 1, " ", Motivo, Msg);
         registrarAvisoBarrera(Msg)[artifact_id(A)];
         .print(Msg);
         !exportar.
 
-+!exportar : art_red(Red) & art_bat(B) & art_metricas(A)
++!exportar : art_red(Red) & art_bat(B) & art_metricas(A) // [GES-9]
     <-  obtenerTotalesRed(Compra, Vertido)[artifact_id(Red)];
         obtenerTotalesBaterias(Ini, Fin, Perdidas)[artifact_id(B)];
         finalizarYExportar(Compra, Vertido, Ini, Fin, Perdidas)[artifact_id(A)];
@@ -184,7 +198,7 @@
         .stopMAS.
 
 // Averias programadas y reparacion de la bateria de la prueba de control
-+!gestionar_averias_y_reparaciones(T)
++!gestionar_averias_y_reparaciones(T) // [GES-10]
     :   config_averias(AvSol, TIniSol, TFinSol, AvPerm, TIniPerm, TFinPerm) &
         art_reloj(ArtReloj) & art_solar(ArtSolar) & art_perm(ArtPerm) &
         art_bat(ArtBat) & art_metricas(ArtMetricas)

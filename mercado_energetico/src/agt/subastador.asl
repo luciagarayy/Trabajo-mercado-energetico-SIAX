@@ -1,4 +1,12 @@
 // ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - subastador.asl
+// [SUBA-1] Inicio del subastador, artefactos y mision Moise m_casacion
+// [SUBA-2] Lectura de ordenes en Mercado pasivo y ejecucion de ronda
+// [SUBA-3] Casacion interna del agente (uniforme / discriminatoria)
+// [SUBA-4] Entrega fisica de acuerdos casados y notificacion ACL a viviendas
+// ============================================================================
+
+// ============================================================================
 // AGENTE: subastador (Version 6)
 // Rol Moise: subastador (solo existe en SUBASTA_UNIFORME / SUBASTA_DISCRIMINATORIA)
 // ============================================================================
@@ -7,7 +15,7 @@
 
 !iniciar_subastador.
 
-+!iniciar_subastador
++!iniciar_subastador // [SUBA-1]
     <-  !obtener_wsp_entorno(WspId);
 
         lookupArtifact("reloj", ArtReloj)[wid(WspId)];
@@ -36,14 +44,14 @@
         confirmarSubastador[artifact_id(ArtReloj)];
         .print("[SUBASTADOR] Listo para casacion periodica (min_kwh=", MinKwh, ").").
 
-+!ejecutar_casacion(T, R, Modalidad)
++!ejecutar_casacion(T, R, Modalidad) // [SUBA-2]
     :   min_kwh(MinKwh) & art_mercado(ArtMercado) & art_metricas(ArtMetricas)
     <-  // 1. Consultar ordenes en el artefacto pasivo Mercado
         obtenerOrdenesCompra(CIds, CCants, CPrecios)[artifact_id(ArtMercado)];
         obtenerOrdenesVenta(VIds, VCants, VPrecios)[artifact_id(ArtMercado)];
 
         // 2. Casar ordenes DENTRO del propio agente (accion interna Java)
-        subasta.casar(Modalidad, MinKwh, CIds, CCants, CPrecios, VIds, VCants, VPrecios, Acuerdos);
+        subasta.casar(Modalidad, MinKwh, CIds, CCants, CPrecios, VIds, VCants, VPrecios, Acuerdos); // [SUBA-3]
 
         .length(Acuerdos, NumAc);
         .concat("[SUBASTADOR] t=", T + 1, " ronda=", R, " modalidad=", Modalidad, " | acuerdos casados=", NumAc, MsgLog);
@@ -56,7 +64,7 @@
 // NumOk = entregas completadas en la ronda (el gestor decide con ello si abre otra)
 +!procesar_lista_acuerdos(_T, _R, _Seq, [], NumOk, NumOk).
 
-+!procesar_lista_acuerdos(T, R, Seq, [acuerdo(IdV, IdC, Q, P) | Resto], OkPrev, NumOk)
++!procesar_lista_acuerdos(T, R, Seq, [acuerdo(IdV, IdC, Q, P) | Resto], OkPrev, NumOk) // [SUBA-4]
     <-  .concat("sub_", T, "_r", R, "_", Seq, "_", IdV, "_", IdC, IdAc);
         !ejecutar_entrega_fisica(T, IdAc, IdV, IdC, Q, P, QEf, Exito, Motivo);
 

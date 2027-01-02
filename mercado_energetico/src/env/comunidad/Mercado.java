@@ -1,3 +1,19 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - Mercado.java
+// [MER-1]  Reinicio del artefacto pasivo Mercado al abrir periodo
+// [MER-2]  Publicacion indivisible de posicion, oferta de bateria y orden (G1)
+// [MER-3]  Calculo de balance comunitario B_com(t) (ec. 7) y maximo casable
+// [MER-4]  Consultas de saldo pendiente, compradores activos y vendedores disponibles
+// [MER-5]  Cierre de intercambio y verificacion de reservas/saldos limpios (Tabla 8)
+// [MER-6]  Preparacion y cierre de corte/ronda de subasta con limite de plazas
+// [MER-7]  Lectura de ordenes de compra y venta por el agente subastador
+// [MER-8]  Reserva atomica e idempotente de acuerdo (restricciones 3, 8, 9 y Tabla 8)
+// [MER-9]  LINK validarReserva (permutador) y autorizarDescuentoBateria (bateria)
+// [MER-10] Confirmacion de entrega (devolviendo parte parcial no entregada, Tabla 7)
+// [MER-11] Cancelacion de reserva y restauracion integra sin cobro ante fallo
+// [MER-12] Obtencion unica del saldo residual para liquidacion con la red (G4)
+// ============================================================================
+
 package comunidad;
 
 import cartago.Artifact;
@@ -79,7 +95,7 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void reiniciarIntervalo(int intervalo) {
+    public void reiniciarIntervalo(int intervalo) { // [MER-1]
         if (!gestor() || intervalo != intervaloActual + 1 || intercambioAbierto || !reservasActivas.isEmpty()) {
             failed("reinicio no permitido");
             return;
@@ -109,7 +125,7 @@ public class Mercado extends Artifact {
 
     // Publicacion indivisible. El plan de la vivienda calcula el precio limite.
     @OPERATION
-    public void publicarPosicion(int t, int id, double balance, double bateria, double precio, boolean ausente,
+    public void publicarPosicion(int t, int id, double balance, double bateria, double precio, boolean ausente, // [MER-2]
                                  OpFeedbackParam<String> motivo) {
         if (!intercambioAbierto || t != intervaloActual || id < 1 || id > ConfigSimulacion.NUM_VIVIENDAS
                 || !("vivienda_" + id).equals(getOpUserName()) || balanceInicialKwh.containsKey(id)
@@ -140,7 +156,7 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void calcularBalanceComunitario(OpFeedbackParam<Double> bComOut) {
+    public void calcularBalanceComunitario(OpFeedbackParam<Double> bComOut) { // [MER-3]
         BigDecimal total = BigDecimal.ZERO;
         for (Double b : balanceInicialKwh.values()) {
             total = total.add(BigDecimal.valueOf(b));
@@ -166,7 +182,7 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void consultarOfertaBateria(int idAgente, OpFeedbackParam<Double> bateriaOut) {
+    public void consultarOfertaBateria(int idAgente, OpFeedbackParam<Double> bateriaOut) { // [MER-4]
         bateriaOut.set(ofertaBateriaKwh.getOrDefault(idAgente, 0.0));
     }
 
@@ -227,7 +243,7 @@ public class Mercado extends Artifact {
 
     // Tras el cierre no se puede volver a reservar ni alterar la liquidacion.
     @OPERATION
-    public void cerrarIntercambio(int t, Object[] admitidas, OpFeedbackParam<Boolean> limpio) {
+    public void cerrarIntercambio(int t, Object[] admitidas, OpFeedbackParam<Boolean> limpio) { // [MER-5]
         limpio.set(false);
         if (!gestor() || t != intervaloActual || !intercambioAbierto) return;
         intercambioAbierto = false;
@@ -246,7 +262,7 @@ public class Mercado extends Artifact {
     // Las plazas se asignan por llegada. Solo se ordenan por precio las ordenes
     // dentro del corte. Los remanentes pasan al final de la cola, sin cambiar el limite.
     @OPERATION
-    public void prepararCorte(int t, int ronda, OpFeedbackParam<Boolean> ambosLados,
+    public void prepararCorte(int t, int ronda, OpFeedbackParam<Boolean> ambosLados, // [MER-6]
                               OpFeedbackParam<Boolean> enEspera, OpFeedbackParam<Integer> participantes) {
         if (!gestor() || t != intervaloActual || !intercambioAbierto || rondaAbierta != 0) {
             failed("corte de subasta fuera de turno");
@@ -285,7 +301,7 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void obtenerOrdenesCompra(OpFeedbackParam<Object[]> idsOut,
+    public void obtenerOrdenesCompra(OpFeedbackParam<Object[]> idsOut, // [MER-7]
                                      OpFeedbackParam<Object[]> cantsOut,
                                      OpFeedbackParam<Object[]> preciosOut) {
         int m = ordenesCompra.size();
@@ -325,7 +341,7 @@ public class Mercado extends Artifact {
     // --- Reservas atomicas e idempotencia por idAcuerdo ---
 
     @OPERATION
-    public void reservarAcuerdo(
+    public void reservarAcuerdo( // [MER-8]
             int intervalo,
             String idAcuerdo,
             int idVendedor,
@@ -382,7 +398,7 @@ public class Mercado extends Artifact {
 
     /** Consulta del permutador: existe esa reserva, para esas viviendas, esa cantidad y ese agente. */
     @LINK
-    public void validarReserva(String idAcuerdo, int idVendedor, int idComprador, double qKwh,
+    public void validarReserva(String idAcuerdo, int idVendedor, int idComprador, double qKwh, // [MER-9]
                                String solicitante, OpFeedbackParam<Boolean> okOut) {
         Reserva r = reservasActivas.get(idAcuerdo);
         okOut.set(r != null
@@ -414,7 +430,7 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void confirmarEntrega(String idAcuerdo, double qEntregadaKwh) {
+    public void confirmarEntrega(String idAcuerdo, double qEntregadaKwh) { // [MER-10]
         Reserva r = reservasActivas.get(idAcuerdo);
         if (r == null || !r.solicitante.equals(getOpUserName()) || !r.descuentoAutorizado
                 || !Double.isFinite(qEntregadaKwh)
@@ -429,7 +445,7 @@ public class Mercado extends Artifact {
     }
 
     @OPERATION
-    public void cancelarReserva(String idAcuerdo) {
+    public void cancelarReserva(String idAcuerdo) { // [MER-11]
         Reserva r = reservasActivas.get(idAcuerdo);
         if (r != null && r.solicitante.equals(getOpUserName())) {
             reservasActivas.remove(idAcuerdo);
@@ -457,7 +473,7 @@ public class Mercado extends Artifact {
     // --- Liquidacion con la red ---
 
     @OPERATION
-    public void obtenerSaldoResidual(int t, int id, OpFeedbackParam<Double> saldoOut) {
+    public void obtenerSaldoResidual(int t, int id, OpFeedbackParam<Double> saldoOut) { // [MER-12]
         if (!gestor() || t != intervaloActual || intercambioAbierto || !reservasActivas.isEmpty()
                 || !saldoDirectoKwh.containsKey(id) || !viviendasLiquidadas.add(id)) {
             failed("saldo no liquidable");

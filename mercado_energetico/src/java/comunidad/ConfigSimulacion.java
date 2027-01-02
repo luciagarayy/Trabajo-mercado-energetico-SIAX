@@ -1,3 +1,15 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - ConfigSimulacion.java
+// [CFG-1] Precision decimal (BigDecimal), escalas kWh/EUR y listas validas
+// [CFG-2] Parametros fisicos: paneles 450 Wp, baterias (eta=0.90) y perfiles
+// [CFG-3] Carga de escenario.properties con prioridad de parametros -D
+// [CFG-4] Validacion de tarifas (ec. 2), limites fisicos y ventanas de averia
+// [CFG-5] Utilidades de redondeo BigDecimal (HALF_UP / DOWN) y punto medio
+// [CFG-6] Escalado de potencia maxima del permutador P_max segun N (Sec. 4.5)
+// [CFG-7] Politicas de reserva de bateria: FIJA, HORARIA y PREVISION nocturna
+// [CFG-8] Aborto seguro ante configuracion invalida y lectores tipados
+// ============================================================================
+
 package comunidad;
 
 import java.io.File;
@@ -24,7 +36,7 @@ public final class ConfigSimulacion {
     }
 
     // Precision y tolerancias de comparacion
-    public static final int ESCALA_KWH = 4;
+    public static final int ESCALA_KWH = 4; // [CFG-1]
     public static final int ESCALA_EUR = 5;
     public static final double EPS_KWH = 1e-7;
     public static final double EPS_EUR = 1e-8;
@@ -54,7 +66,7 @@ public final class ConfigSimulacion {
     public static final double PRECIO_RED_COMPRA_EUR;
 
     // 3. Paneles solares de 450 Wp (kWh por panel cada 15 min)
-    public static final double GEN_PANEL_SOL_FUERTE_KWH = 0.101;
+    public static final double GEN_PANEL_SOL_FUERTE_KWH = 0.101; // [CFG-2]
     public static final double GEN_PANEL_NORMAL_KWH = 0.056;
     public static final double GEN_PANEL_NUBLADO_KWH = 0.017;
     public static final int PANELES_BASE_POR_VIVIENDA;
@@ -91,6 +103,7 @@ public final class ConfigSimulacion {
     public static final double BILATERAL_PASO_EUR;
     public static final int BILATERAL_TIMEOUT_MS;
     public static final boolean PLAN_B_COMPRADOR;
+    public static final boolean PLAN_B_VENDEDOR;
 
     // 8. Visor web opcional, velocidad y log
     public static final boolean MOSTRAR_WEB;
@@ -121,7 +134,7 @@ public final class ConfigSimulacion {
     public static final String RUTA_CSV_RESUMEN = "resultados/resumen_comparativo.csv";
     public static final String RUTA_LOG;
 
-    static {
+    static { // [CFG-3]
         Properties p = new Properties();
         File fichero = new File("escenario.properties");
         if (fichero.isFile()) {
@@ -205,6 +218,7 @@ public final class ConfigSimulacion {
         BILATERAL_PASO_EUR = redondearEur(leerDouble(p, "bilateralPasoEur", "bilateral_paso_eur", 0.01));
         BILATERAL_TIMEOUT_MS = leerIntEnRango(p, "bilateralTimeoutMs", "bilateral_timeout_ms", 100, 1, Integer.MAX_VALUE);
         PLAN_B_COMPRADOR = leerBool(p, "planBComprador", "plan_b_comprador", true);
+        PLAN_B_VENDEDOR = leerBool(p, "planBVendedor", "plan_b_vendedor", true);
 
         MOSTRAR_WEB = leerBool(p, "mostrarWeb", "mostrar_web", true);
         PUERTO_WEB = leerIntEnRango(p, "puertoWeb", "puerto_web", 8080, 1, 65535);
@@ -240,7 +254,7 @@ public final class ConfigSimulacion {
         RUTA_LOG = "log/simulacion_" + sufijo + ".log";
     }
 
-    private static void validarEscenario() {
+    private static void validarEscenario() { // [CFG-4]
         if (PRECIO_RED_VENTA_EUR < 0 || PRECIO_RED_COMPRA_EUR <= PRECIO_RED_VENTA_EUR) {
             abortar("debe cumplirse 0 <= precio_red_venta_eur < precio_red_compra_eur");
         }
@@ -274,7 +288,7 @@ public final class ConfigSimulacion {
 
     // --- Utilidades de precision decimal (BigDecimal) ---
 
-    public static double redondearKwh(double valor) {
+    public static double redondearKwh(double valor) { // [CFG-5]
         if (Math.abs(valor) < EPS_KWH) {
             return 0.0;
         }
@@ -361,7 +375,7 @@ public final class ConfigSimulacion {
      * Escala la potencia del permutador por tramos:
      * 12 -> 36 kW | 50 -> 150 kW | 100 -> 280 kW | 200 -> 500 kW
      */
-    private static double calcularPotenciaPermutadorKw(int n) {
+    private static double calcularPotenciaPermutadorKw(int n) { // [CFG-6]
         if (n <= 0) {
             return 0.0;
         }
@@ -390,7 +404,7 @@ public final class ConfigSimulacion {
     }
 
     /** Configuracion incorrecta: mensaje claro y fin del programa (nunca se sigue con otro valor). */
-    private static void abortar(String detalle) {
+    private static void abortar(String detalle) { // [CFG-8]
         System.err.println();
         System.err.println("[CONFIG][ERROR] Configuracion incorrecta: " + detalle);
         System.err.println("[CONFIG][ERROR] Corrige escenario.properties o el parametro -D. Simulacion cancelada.");
@@ -407,7 +421,7 @@ public final class ConfigSimulacion {
     }
 
     /** Umbral de venta. El periodo 0 empieza a las 00:00 y cada dia tiene 96 cuartos. */
-    public static int reservaVentaPct(int t) {
+    public static int reservaVentaPct(int t) { // [CFG-7]
         int base = RESERVA_BATERIA_PCT;
         if ("FIJA".equals(POLITICA_RESERVA) || base == 100) return base;
         if (t < 0) return 100;

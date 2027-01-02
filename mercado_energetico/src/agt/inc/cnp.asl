@@ -1,10 +1,21 @@
 // ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - cnp.asl
+// [CNP-1] Inicio del Contract Net Protocol (CFP, plazo dinamico y recogida)
+// [CNP-2] Envio de peticiones CFP por ACL a vendedores disponibles
+// [CNP-3] Respuesta del vendedor al CFP (propuesta o sin_oferta; timeout)
+// [CNP-4] Adjudicacion multi-vendedor con cantidades parciales y entrega fisica
+// [CNP-5] Evaluacion de propuestas: menor precio y afinidad Perfil D (2>1>0)
+// [CNP-6] Plan B del comprador en CNP (mejor oferta por debajo de la red)
+// [CNP-7] Envio de rechazos (reject-proposal) a propuestas no adjudicadas
+// ============================================================================
+
+// ============================================================================
 // MODULO: cnp.asl (Version 6)
 // Contract Net Protocol: CFP, propuestas/rechazos, adjudicacion multi-vendedor
 // con minimo_intercambio_kwh y afinidad por niveles (Perfil D).
 // ============================================================================
 
-+!participar_cnp(T, Dem)
++!participar_cnp(T, Dem) // [CNP-1]
     :   id_vivienda(Id) & min_kwh(MinKwh) &
         cnp_base_ms(BaseMs) & cnp_por_vend_ms(PorVendMs) &
         art_mercado(ArtMercado) & art_red(ArtRed) & art_metricas(ArtMetricas)
@@ -30,7 +41,7 @@
         }.
 
 +!enviar_cfp_lista(_T, _IdC, _Dem, []).
-+!enviar_cfp_lista(T, IdC, Dem, [IdV | Resto])
++!enviar_cfp_lista(T, IdC, Dem, [IdV | Resto]) // [CNP-2]
     :   IdV \== IdC
     <-  +consultado_cnp(T, IdV);
         .concat("vivienda_", IdV, StrV);
@@ -50,7 +61,7 @@ respuestas_recibidas(T, Vends) :-
     :   en_timeout_prueba(T)
     <-  -cfp_cnp(T, IdC, _).
 
-+cfp_cnp(T, IdC, _Dem)[source(AgC)]
++cfp_cnp(T, IdC, _Dem)[source(AgC)] // [CNP-3]
     :   balance_actual(T, _) & intervalo(T) &
         id_vivienda(IdV) & min_kwh(MinKwh) &
         art_mercado(ArtMercado) & art_red(ArtRed)
@@ -69,7 +80,7 @@ respuestas_recibidas(T, Vends) :-
 // Adjudicacion multi-vendedor: ordena de mas barata a mas cara (Perfil D prioriza niveles 2 > 1 > 0)
 +!adjudicar_multi_cnp(_T, _IdC, _PMax, _Seq, []).
 
-+!adjudicar_multi_cnp(T, IdC, PMax, Seq, ListaProp)
++!adjudicar_multi_cnp(T, IdC, PMax, Seq, ListaProp) // [CNP-4]
     :   min_kwh(MinKwh) & art_mercado(ArtMercado)
     <-  obtenerDeficitPendiente(IdC, DefPend)[artifact_id(ArtMercado)];
         if (DefPend < MinKwh - 0.0000001) {
@@ -108,7 +119,7 @@ respuestas_recibidas(T, Vends) :-
 // Nivel 2 (misma planta/afin) resta 2000; nivel 1 (adyacente) resta 1000; nivel 0 resta 0
 +!elegir_mejor_cnp([], _PMax, CurV, _CurNota, CurD, CurP, CurV, CurD, CurP).
 
-+!elegir_mejor_cnp([p(IdV, Disp, P) | Resto], PMax, CurV, CurNota, CurD, CurP, OutV, OutD, OutP)
++!elegir_mejor_cnp([p(IdV, Disp, P) | Resto], PMax, CurV, CurNota, CurD, CurP, OutV, OutD, OutP) // [CNP-5]
     <-  if (P <= PMax + 0.00000001) {
             !nivel_afinidad(IdV, Nivel);
             Nota = P - (Nivel * 1000);
@@ -122,7 +133,7 @@ respuestas_recibidas(T, Vends) :-
         }.
 
 // Plan B: ninguna propuesta pendiente entra en PMax. Se toma la mas barata si mejora a la red.
-+!elegir_plan_b_cnp(ListaProp, OutV, OutD, OutP)
++!elegir_plan_b_cnp(ListaProp, OutV, OutD, OutP) // [CNP-6]
     :   plan_b_comprador(true) & art_red(ArtRed)
     <-  obtenerPrecios(_PVenta, PCompra)[artifact_id(ArtRed)];
         !mas_barata_cnp(ListaProp, PCompra, ninguno, 99999.0, -1, 0.0, OutV, OutD, OutP).
@@ -142,7 +153,7 @@ respuestas_recibidas(T, Vends) :-
         }.
 
 +!enviar_rechazos_cnp(_T, _IdC, []).
-+!enviar_rechazos_cnp(T, IdC, [p(IdV, _, _) | Resto])
++!enviar_rechazos_cnp(T, IdC, [p(IdV, _, _) | Resto]) // [CNP-7]
     <-  .concat("vivienda_", IdV, StrV);
         .term2string(AgV, StrV);
         !enviar_acl(AgV, tell, rechazar_cnp(T, IdC));

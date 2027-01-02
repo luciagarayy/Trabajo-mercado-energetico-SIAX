@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- ============================================================================
+INDICE DE BUSQUEDA (Ctrl+F) = comunidad_org.xml
+[ORG-1] Roles Moise: gestor, subastador, vivienda y perfiles A, B, C, D (Sec. 4.4.2)
+[ORG-2] Grupo comunidad_energetica: cardinalidades y enlaces de comunicacion
+[ORG-3] Restricciones de incompatibilidad entre roles del grupo
+[ORG-4] Esquema funcional ciclo_mercado_15m: metas G0 a G4 (Fig. 2)
+[ORG-5] Misiones m_preparacion, m_coordinacion, m_intercambio, m_casacion y m_liquidacion
+[ORG-6] Normas de obligacion y permiso (Tabla 2)
+============================================================================ -->
 <organisational-specification
     id="comunidad_energetica_os"
     os-version="0.8"
@@ -8,7 +17,7 @@
 
     <!-- 1. ROLES Y ESTRUCTURA DEL GRUPO -->
     <structural-specification>
-        <role-definitions>
+        <role-definitions> <!-- [ORG-1] -->
             <role id="participante" />
             <role id="gestor">
                 <extends role="participante" />
@@ -35,7 +44,7 @@
             </role>
         </role-definitions>
 
-        <group-specification id="comunidad_energetica">
+        <group-specification id="comunidad_energetica"> <!-- [ORG-2] -->
             <roles>
                 <role id="gestor" min="1" max="1" />
                 <role id="subastador" min="0" max="1" />
@@ -52,7 +61,7 @@
                 <link from="gestor" to="subastador" type="communication" scope="intra-group" bi-dir="true" />
             </links>
 
-            <formation-constraints>
+            <formation-constraints> <!-- [ORG-3] -->
                 <compatibility from="vivienda" to="gestor" type="incompatible" />
                 <compatibility from="vivienda" to="subastador" type="incompatible" />
                 <compatibility from="gestor" to="subastador" type="incompatible" />
@@ -62,7 +71,7 @@
 
     <!-- 2. G1 precede a G3 en cada vivienda. A escala de grupo pueden solaparse. -->
     <functional-specification>
-        <scheme id="ciclo_mercado_15m">
+        <scheme id="ciclo_mercado_15m"> <!-- [ORG-4] -->
             <goal id="completar_intervalo_15m">
                 <plan operator="sequence">
                     <goal id="actividad_mercado">
@@ -76,7 +85,7 @@
                 </plan>
             </goal>
 
-            <mission id="m_preparacion">
+            <mission id="m_preparacion"> <!-- [ORG-5] -->
                 <goal id="fase1_gestion_baterias" />
             </mission>
 
@@ -99,7 +108,7 @@
     </functional-specification>
 
     <!-- 3. NORMAS -->
-    <normative-specification>
+    <normative-specification> <!-- [ORG-6] -->
         <norm id="n1_vivienda_prepara" type="obligation" role="vivienda" mission="m_preparacion" />
         <norm id="n2_gestor_coordina" type="obligation" role="gestor" mission="m_coordinacion" />
         <norm id="n3_vivienda_intercambia" type="obligation" role="vivienda" mission="m_intercambio" />

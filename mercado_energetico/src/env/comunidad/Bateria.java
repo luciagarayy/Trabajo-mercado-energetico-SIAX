@@ -1,3 +1,16 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - Bateria.java
+// [BAT-1] Registro de bateria individual con control de titularidad y SoC inicial
+// [BAT-2] Carga de excedentes propios con rendimiento eta=0.9 (ec. 11 y 12)
+// [BAT-3] Funcion pura simularCarga compartida con la referencia sin mercado
+// [BAT-4] Descarga para autoconsumo propio q_d (ec. 11 y 12)
+// [BAT-5] Fijacion de reserva por periodo y consulta de excedente ofertable O_i
+// [BAT-6] Calculo de carga protegida L_i y energia disponible para venta (Sec. 4.4.5)
+// [BAT-7] Debito autorizado de venta q_v con verificacion de reserva y averia
+// [BAT-8] Inyeccion de averia (conservando carga) y reparacion (Sec. 4.5)
+// [BAT-9] Totales de baterias (balance energetico) y control de titularidad (Tabla 8)
+// ============================================================================
+
 package comunidad;
 
 import cartago.Artifact;
@@ -32,7 +45,7 @@ public class Bateria extends Artifact {
     }
 
     @OPERATION
-    public void registrarBateria(int idVivienda, boolean tiene, double capacidadMaxKwh, int reservaNoche,
+    public void registrarBateria(int idVivienda, boolean tiene, double capacidadMaxKwh, int reservaNoche, // [BAT-1]
                                  OpFeedbackParam<Double> socInicialOut) {
         if (!esTitular(idVivienda) || tieneBateria.containsKey(idVivienda)
                 || reservaNoche < 0 || reservaNoche > 100) {
@@ -70,7 +83,7 @@ public class Bateria extends Artifact {
      * Si el excedente no alcanza para almacenar al menos 0.0001 kWh, no se consume.
      */
     @OPERATION
-    public void cargar(int idVivienda, double energiaDisponibleKwh,
+    public void cargar(int idVivienda, double energiaDisponibleKwh, // [BAT-2]
                        OpFeedbackParam<Double> energiaCargadaOut,
                        OpFeedbackParam<Double> nuevoSocOut) {
         if (!esTitular(idVivienda)) {
@@ -104,7 +117,7 @@ public class Bateria extends Artifact {
     // Función pura compartida con la referencia sin mercado. El estado real solo lo modifica cargar().
     record Carga(BigDecimal entrada, BigDecimal guardado) {}
 
-    static Carga simularCarga(BigDecimal cap, BigDecimal soc, BigDecimal disponible) {
+    static Carga simularCarga(BigDecimal cap, BigDecimal soc, BigDecimal disponible) { // [BAT-3]
         BigDecimal libre = ConfigSimulacion.redondearKwhBD(cap.subtract(soc));
         BigDecimal eta = BigDecimal.valueOf(ConfigSimulacion.RENDIMIENTO_BATERIA_ETA);
         int escala = ConfigSimulacion.ESCALA_KWH;
@@ -118,7 +131,7 @@ public class Bateria extends Artifact {
      * Descarga energia de la bateria para cubrir el consumo propio (q_d).
      */
     @OPERATION
-    public void descargar(int idVivienda, double energiaNecesariaKwh,
+    public void descargar(int idVivienda, double energiaNecesariaKwh, // [BAT-4]
                           OpFeedbackParam<Double> descargadaOut,
                           OpFeedbackParam<Double> nuevoSocOut) {
         if (!esTitular(idVivienda)) {
@@ -153,7 +166,7 @@ public class Bateria extends Artifact {
 
     /** Antes de la apertura. Nadie puede rebajar el umbral entre oferta y entrega. */
     @OPERATION
-    public void fijarReservaPeriodo(int t, OpFeedbackParam<Integer> pct) {
+    public void fijarReservaPeriodo(int t, OpFeedbackParam<Integer> pct) { // [BAT-5]
         if (!"gestor_comunidad".equals(getOpUserName()) || t != periodoReserva + 1
                 || t >= ConfigSimulacion.TOTAL_INTERVALOS) {
             failed("cambio de reserva no autorizado o fuera de secuencia");
@@ -179,7 +192,7 @@ public class Bateria extends Artifact {
         ofertableOut.set(disponibleParaVenta(idVivienda));
     }
 
-    private double disponibleParaVenta(int idVivienda) {
+    private double disponibleParaVenta(int idVivienda) { // [BAT-6]
         BigDecimal capBD = BigDecimal.valueOf(capacidadKwh.get(idVivienda));
         BigDecimal socBD = BigDecimal.valueOf(socKwh.get(idVivienda));
         int umbral = periodoReserva < 0 ? 100 :
@@ -200,7 +213,7 @@ public class Bateria extends Artifact {
      * para esa vivienda y esa cantidad (q_v puede ser menor por una entrega parcial de E_max).
      */
     @OPERATION
-    public void descontarVenta(String idAcuerdo, int idVivienda, double qvKwh,
+    public void descontarVenta(String idAcuerdo, int idVivienda, double qvKwh, // [BAT-7]
                                OpFeedbackParam<Boolean> exitoOut,
                                OpFeedbackParam<String> motivoOut,
                                OpFeedbackParam<Double> nuevoSocOut) {
@@ -254,7 +267,7 @@ public class Bateria extends Artifact {
     }
 
     @OPERATION
-    public void inyectarAveria(int idVivienda, OpFeedbackParam<Double> socActualOut) {
+    public void inyectarAveria(int idVivienda, OpFeedbackParam<Double> socActualOut) { // [BAT-8]
         if (Boolean.TRUE.equals(tieneBateria.get(idVivienda))) {
             averiada.put(idVivienda, true);
         }
@@ -271,7 +284,7 @@ public class Bateria extends Artifact {
 
     /** Totales de todas las baterias (kWh) para comprobar que las cuentas cuadran. */
     @OPERATION
-    public void obtenerTotalesBaterias(OpFeedbackParam<Double> cargaInicialOut,
+    public void obtenerTotalesBaterias(OpFeedbackParam<Double> cargaInicialOut, // [BAT-9]
                                        OpFeedbackParam<Double> cargaFinalOut,
                                        OpFeedbackParam<Double> perdidasCargaOut) {
         BigDecimal cargaFinal = BigDecimal.ZERO;

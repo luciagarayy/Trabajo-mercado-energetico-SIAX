@@ -1,3 +1,13 @@
+// ============================================================================
+// INDICE DE BUSQUEDA (Ctrl+F) - PerfilesEnergeticos.java
+// [PENE-1] Precalculo determinista con semilla: curva solar y clima del dia
+// [PENE-2] Generacion de curvas de demanda d_i(t) con desfase y ruido por semilla
+// [PENE-3] Arquetipos de consumo residencial (familia, teletrabajo, nocturno, moderado)
+// [PENE-4] Estimacion privada de reserva nocturna por vivienda
+// [PENE-5] Consulta privada de demanda d_i(t) con control de titularidad (Tabla 8)
+// [PENE-6] Consulta publica del clima y factor solar del intervalo
+// ============================================================================
+
 package comunidad;
 
 import java.util.Random;
@@ -18,7 +28,7 @@ public class PerfilesEnergeticos extends Artifact {
     private String[] climaIntervalo;
     private int[] factorSolarPct;   // 0..100 % segun la hora del dia
 
-    void init() {
+    void init() { // [PENE-1]
         int n = ConfigSimulacion.NUM_VIVIENDAS;
         int totalT = ConfigSimulacion.TOTAL_INTERVALOS;
 
@@ -63,7 +73,7 @@ public class PerfilesEnergeticos extends Artifact {
         }
 
         // 2. Curvas de demanda en kWh (4 decimales) por arquetipo de hogar
-        for (int i = 1; i <= n; i++) {
+        for (int i = 1; i <= n; i++) { // [PENE-2]
             int arquetipo = i % 4; // 0: familia, 1: teletrabajo, 2: nocturno, 3: moderado
             int escalaPct = 75 + rng.nextInt(56); // 75% .. 130%
             int maxDesfase = ConfigSimulacion.DESFASE_MAX_INTERVALOS;
@@ -87,7 +97,7 @@ public class PerfilesEnergeticos extends Artifact {
         }
     }
 
-    private static int demandaBaseWh(int arquetipo, int tMod) {
+    private static int demandaBaseWh(int arquetipo, int tMod) { // [PENE-3]
         int baseWh = 12; // consumo de fondo: nevera y aparatos en espera (~0.05 kW, antes del minimo de 0.03 kWh)
 
         if (arquetipo == 0) {
@@ -124,7 +134,7 @@ public class PerfilesEnergeticos extends Artifact {
     }
 
     @OPERATION
-    public void estimarReservaNocturna(int id, double capacidad, OpFeedbackParam<Integer> pct) {
+    public void estimarReservaNocturna(int id, double capacidad, OpFeedbackParam<Integer> pct) { // [PENE-4]
         if (id < 1 || id >= nocheKwh.length || !("vivienda_" + id).equals(getOpUserName())) {
             failed("solo el titular puede estimar su reserva");
             return;
@@ -136,7 +146,7 @@ public class PerfilesEnergeticos extends Artifact {
      * Consulta privada de demanda: solo el titular vivienda_i puede leer su propio consumo.
      */
     @OPERATION
-    public void obtenerDemanda(int idVivienda, int intervalo, OpFeedbackParam<Double> demOut) {
+    public void obtenerDemanda(int idVivienda, int intervalo, OpFeedbackParam<Double> demOut) { // [PENE-5]
         String llamante = getOpUserName();
         String esperado = "vivienda_" + idVivienda;
         if (!esperado.equals(llamante)) {
@@ -153,7 +163,7 @@ public class PerfilesEnergeticos extends Artifact {
     }
 
     @OPERATION
-    public void obtenerClima(int intervalo, OpFeedbackParam<String> climaOut,
+    public void obtenerClima(int intervalo, OpFeedbackParam<String> climaOut, // [PENE-6]
                              OpFeedbackParam<Integer> factorSolarOut) {
         if (intervalo >= 0 && intervalo < ConfigSimulacion.TOTAL_INTERVALOS) {
             climaOut.set(climaIntervalo[intervalo]);
